@@ -1,0 +1,68 @@
+export type Category = {
+  id: string;
+  name: string;
+  icon: string;
+  created_at: string;
+};
+
+export type OwnedItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  category_id: string;
+  category_name?: string;
+  category_icon?: string;
+  image_uri: string | null;
+  created_at: string;
+};
+
+export type Kit = {
+  id: string;
+  name: string;
+  description: string | null;
+  image_uri: string | null;
+  created_at: string;
+  updated_at: string;
+  item_count?: number;
+};
+
+export type KitItemRow = OwnedItem & {
+  kit_id: string;
+  owned_item_id: string;
+  is_essential: number;
+  selected?: boolean;
+};
+
+export type Trip = {
+  id: string;
+  name: string;
+  kit_id: string | null;
+  kit_name: string | null;
+  start_date: string;
+  end_date: string | null;
+  status: 'active' | 'completed';
+  journal_text: string | null;
+  rating: number | null;
+  created_at: string;
+  packed_count?: number;
+  total_count?: number;
+};
+
+export type TripItem = {
+  id: string;
+  trip_id: string;
+  owned_item_id: string | null;
+  name: string;
+  category_id: string | null;
+  category_name: string;
+  category_icon: string;
+  is_essential: number;
+  is_packed: number;
+  sort_order: number;
+};
+
+export type TripPhoto = {
+  id: string;
+  trip_id: string;
+  uri: string;
+};

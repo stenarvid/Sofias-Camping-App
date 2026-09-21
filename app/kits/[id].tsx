@@ -1,0 +1,3 @@
+import { useLocalSearchParams } from 'expo-router';
+import { KitEditor } from '@/src/components/KitEditor';
+export default function EditKit(){const{id}=useLocalSearchParams<{id:string}>();return <KitEditor id={id}/>}

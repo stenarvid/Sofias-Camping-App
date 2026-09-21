@@ -1,0 +1,43 @@
+import { useCallback, useMemo, useState } from 'react';
+import { Alert, Image, Pressable, Share, Text, View } from 'react-native';
+import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
+import * as ImagePicker from 'expo-image-picker';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Button, Card, Field, IconBadge, Screen, ui } from '@/src/components/ui';
+import { addTripPhoto, completeTrip, deleteTrip, deleteTripPhoto, getTrip, listTripItems, listTripPhotos, resetTripChecklist, saveJournal, setTripItemPacked } from '@/src/db/repository';
+import type { Trip, TripItem, TripPhoto } from '@/src/types/models';
+import { persistPhoto } from '@/src/lib/photos';
+import { colors } from '@/src/lib/theme';
+
+type Filter='all'|'unpacked'|'essential';
+
+export default function TripScreen(){
+ const{id}=useLocalSearchParams<{id:string}>();const db=useSQLiteContext();const[trip,setTrip]=useState<Trip|null>(null);const[items,setItems]=useState<TripItem[]>([]);const[photos,setPhotos]=useState<TripPhoto[]>([]);const[open,setOpen]=useState<Record<string,boolean>>({});const[filter,setFilter]=useState<Filter>('all');const[journal,setJournal]=useState('');const[rating,setRating]=useState<number|null>(null);
+ const load=useCallback(async()=>{if(!id)return;const[t,i,p]=await Promise.all([getTrip(db,id),listTripItems(db,id),listTripPhotos(db,id)]);setTrip(t);setItems(i);setPhotos(p);setJournal(t?.journal_text||'');setRating(t?.rating??null)},[db,id]);useFocusEffect(useCallback(()=>{load()},[load]));
+ const filtered=items.filter(i=>filter==='all'||(filter==='unpacked'&&!i.is_packed)||(filter==='essential'&&i.is_essential));
+ const grouped=useMemo(()=>Object.entries(filtered.reduce<Record<string,TripItem[]>>((a,i)=>{(a[i.category_name]||=[]).push(i);return a},{})),[filtered]);
+ const packed=items.filter(i=>i.is_packed).length;const essentialMissing=items.filter(i=>i.is_essential&&!i.is_packed).length;
+ const toggle=async(item:TripItem)=>{await setTripItemPacked(db,item.id,!item.is_packed);setItems(prev=>prev.map(x=>x.id===item.id?{...x,is_packed:x.is_packed?0:1}:x))};
+ const reset=()=>Alert.alert('Reset packing list?','Everything on this trip becomes unchecked.',[{text:'Cancel',style:'cancel'},{text:'Reset',onPress:async()=>{await resetTripChecklist(db,id);load()}}]);
+ const addPhoto=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:.8});if(!r.canceled){const uri=persistPhoto(r.assets[0].uri,'journal');await addTripPhoto(db,id,uri);load()}};
+ const save=async()=>{await saveJournal(db,id,journal,rating);Alert.alert('Saved','Journal updated.')};
+ const finish=()=>Alert.alert('Finish this trip?',essentialMissing?`You still have ${essentialMissing} essential item${essentialMissing===1?'':'s'} unchecked.`:'Your journal and checklist will stay in your trip history.',[{text:'Cancel',style:'cancel'},{text:'Finish',onPress:async()=>{await saveJournal(db,id,journal,rating);await completeTrip(db,id);load()}}]);
+ const shareJournal=async()=>{if(!trip)return;const stars=rating?`\nRating: ${'★'.repeat(rating)}${'☆'.repeat(5-rating)}`:'';await Share.share({message:`🏕️ ${trip.name}\n${trip.start_date}${trip.end_date?` – ${trip.end_date}`:''}\nKit: ${trip.kit_name||'—'}${stars}\n\n${journal||'No journal notes yet.'}`})};
+ const remove=()=>Alert.alert('Delete trip?','This removes the trip journal and checklist.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{await deleteTrip(db,id);router.back()}}]);
+ if(!trip)return <Screen><Text style={ui.muted}>Loading trip…</Text></Screen>;
+ return <Screen>
+  <View><Text style={{fontSize:27,fontWeight:'800',color:colors.text}}>{trip.name}</Text><Text style={ui.muted}>{trip.start_date} · {trip.kit_name}</Text></View>
+  <Card><View style={ui.row}><View style={{flex:1}}><Text style={ui.cardTitle}>{packed}/{items.length} packed</Text><Text style={[ui.muted,{color:essentialMissing?colors.warning:colors.muted}]}>{essentialMissing?`⚠️ ${essentialMissing} essential missing`:'All essentials packed ✓'}</Text></View><Pressable onPress={reset}><Ionicons name="refresh-outline" size={24} color={colors.primary}/></Pressable></View></Card>
+  <View style={{flexDirection:'row',gap:8}}>{(['all','unpacked','essential'] as Filter[]).map(f=><Pressable key={f} onPress={()=>setFilter(f)} style={{paddingHorizontal:13,paddingVertical:9,borderRadius:20,backgroundColor:filter===f?colors.primary:colors.card,borderWidth:1,borderColor:filter===f?colors.primary:colors.border}}><Text style={{fontWeight:'700',color:filter===f?colors.white:colors.text,textTransform:'capitalize'}}>{f}</Text></Pressable>)}</View>
+  <Text style={ui.cardTitle}>Quick Pack</Text>
+  {grouped.map(([category,rows])=>{const key=rows[0].category_id||category;const isOpen=open[key]??true;const done=rows.filter(i=>i.is_packed).length;const warn=rows.some(i=>i.is_essential&&!i.is_packed);return <Card key={key} style={{padding:0,overflow:'hidden'}}><Pressable onPress={()=>setOpen(o=>({...o,[key]:!isOpen}))} style={{padding:14}}><View style={ui.row}><IconBadge icon={rows[0].category_icon} warning={warn}/><View style={{flex:1}}><Text style={ui.cardTitle}>{category}</Text><Text style={ui.muted}>{done}/{rows.length} packed</Text></View>{warn?<Ionicons name="warning" size={22} color={colors.warning}/>:done===rows.length?<Ionicons name="checkmark-circle" size={22} color={colors.success}/>:null}<Ionicons name={isOpen?'chevron-up':'chevron-down'} size={20} color={colors.muted}/></View></Pressable>{isOpen?rows.map((item,index)=><View key={item.id}>{index?<View style={ui.separator}/>:null}<Pressable onPress={()=>toggle(item)} style={{padding:14}}><View style={ui.row}><Ionicons name={item.is_packed?'checkbox':'square-outline'} size={26} color={item.is_packed?colors.primary:colors.muted}/><Text style={[ui.cardTitle,{flex:1,textDecorationLine:item.is_packed?'line-through':'none',opacity:item.is_packed?.65:1}]}>{item.name}</Text>{item.is_essential&&!item.is_packed?<Ionicons name="warning" size={21} color={colors.warning}/>:null}</View></Pressable></View>):null}</Card>})}
+  <Text style={[ui.cardTitle,{marginTop:8}]}>Trip Journal</Text>
+  <Field label="Notes" value={journal} onChangeText={setJournal} multiline placeholder="Best moment, what went wrong, what you forgot..."/>
+  <Text style={ui.label}>Rating</Text><View style={{flexDirection:'row',gap:8}}>{[1,2,3,4,5].map(n=><Pressable key={n} onPress={()=>setRating(n)}><Ionicons name={(rating??0)>=n?'star':'star-outline'} size={32} color={colors.warning}/></Pressable>)}</View>
+  <View style={{flexDirection:'row',flexWrap:'wrap',gap:9}}>{photos.map(p=><View key={p.id} style={{position:'relative'}}><Image source={{uri:p.uri}} style={{width:100,height:100,borderRadius:14}}/><Pressable onPress={()=>Alert.alert('Remove photo?','',[{text:'Cancel',style:'cancel'},{text:'Remove',style:'destructive',onPress:async()=>{await deleteTripPhoto(db,p.id);load()}}])} style={{position:'absolute',right:5,top:5,backgroundColor:'rgba(0,0,0,.55)',borderRadius:20,padding:4}}><Ionicons name="close" size={18} color="white"/></Pressable></View>)}</View>
+  <Button title="Add journal photo" variant="secondary" icon="images-outline" onPress={addPhoto}/><Button title="Save journal" icon="save-outline" onPress={save}/><Button title="Share journal" variant="secondary" icon="share-social-outline" onPress={shareJournal}/>
+  {trip.status==='active'?<Button title="Finish trip" variant={essentialMissing?'secondary':'primary'} icon="checkmark-circle-outline" onPress={finish}/>:<Card><Text style={ui.cardTitle}>Trip completed ✓</Text><Text style={ui.muted}>You can still edit and share the journal.</Text></Card>}
+  <Button title="Delete trip" variant="danger" icon="trash-outline" onPress={remove}/>
+ </Screen>
+}
