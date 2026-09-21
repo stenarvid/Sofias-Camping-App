@@ -1,0 +1,197 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { DatabaseSync } = require('node:sqlite');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+
+// Exercise the real repository/migration SQL with an in-memory SQLite database.
+const cache = new Map();
+const files = new Map();
+let importUri = '';
+class File {
+  constructor(...parts) { this.uri = parts.join('/'); }
+  get exists() { return files.has(this.uri); }
+  delete() { files.delete(this.uri); }
+  create() { files.set(this.uri, ''); }
+  write(value) { files.set(this.uri, value); }
+  async text() { return files.get(this.uri); }
+}
+function load(relative) {
+  const filename = path.resolve(__dirname, '..', relative);
+  if (cache.has(filename)) return cache.get(filename).exports;
+  const module = { exports: {} };
+  cache.set(filename, module);
+  const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const requireLocal = name => {
+    if (name === 'expo-file-system') return { File, Paths: { cache: 'cache' } };
+    if (name === 'expo-sharing') return { isAvailableAsync: async () => false };
+    if (name === 'expo-document-picker') return { getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: importUri }] }) };
+    if (name === './photos') return {};
+    return load(name.startsWith('@/') ? name.slice(2) + '.ts' : path.relative(path.resolve(__dirname, '..'), path.resolve(path.dirname(filename), name + '.ts')));
+  };
+  new Function('require', 'module', 'exports', source)(requireLocal, module, module.exports);
+  return module.exports;
+}
+const repo = load('src/db/repository.ts');
+const { migrateDb } = load('src/db/migrate.ts');
+const tree = load('src/lib/itemTree.ts');
+const backup = load('src/lib/backup.ts');
+function database() {
+  const raw = new DatabaseSync(':memory:');
+  return {
+    raw,
+    execAsync: async sql => raw.exec(sql),
+    runAsync: async (sql, ...args) => raw.prepare(sql).run(...args),
+    getAllAsync: async (sql, ...args) => raw.prepare(sql).all(...args),
+    getFirstAsync: async (sql, ...args) => raw.prepare(sql).get(...args) ?? null,
+    withTransactionAsync: async callback => {
+      raw.exec('BEGIN');
+      try { await callback(); raw.exec('COMMIT'); } catch (error) { raw.exec('ROLLBACK'); throw error; }
+    },
+  };
+}
+async function setup(t) {
+  const db = database();
+  t.after(() => db.raw.close());
+  await migrateDb(db);
+  const categoryId = (await repo.listCategories(db))[0].id;
+  const add = (name, extra = {}) => repo.saveOwnedItem(db, { name, categoryId, ...extra });
+  return { db, categoryId, add };
+}
+
+test('migration upgrades populated legacy tables and is repeatable', async t => {
+  const db = database(); t.after(() => db.raw.close());
+  db.raw.exec(`CREATE TABLE owned_items (id TEXT PRIMARY KEY, name TEXT, description TEXT, category_id TEXT, image_uri TEXT, created_at TEXT);
+    CREATE TABLE trip_items (id TEXT PRIMARY KEY, trip_id TEXT, owned_item_id TEXT, name TEXT, category_id TEXT, category_name TEXT, category_icon TEXT, is_essential INTEGER, is_packed INTEGER, sort_order INTEGER);
+    INSERT INTO owned_items (id,name) VALUES ('old','Old cookpot');
+    INSERT INTO trip_items (id,name,is_packed) VALUES ('history','Old cookpot',1);`);
+  await migrateDb(db); await migrateDb(db);
+  assert.equal((await repo.getOwnedItem(db, 'old')).parent_item_id, null);
+  assert.equal((await repo.getOwnedItem(db, 'old')).quantity, 1);
+  assert.equal((await repo.getOwnedItem(db, 'old')).fill_percent, null);
+  assert.equal(db.raw.prepare('SELECT quantity FROM trip_items').get().quantity, 1);
+  assert.equal(db.raw.prepare('SELECT is_packed FROM trip_items').get().is_packed, 1);
+});
+
+test('attach, nest, move, detach and reject cycles atomically', async t => {
+  const { db, add } = await setup(t);
+  const pot = await add('Trangia', { newChildren: ['Burner', 'Pan'] });
+  const burner = (await repo.listOwnedItems(db)).find(item => item.name === 'Burner');
+  const cap = await add('Cap', { parentId: burner.id });
+  await assert.rejects(add('Invalid rename', { id: pot, parentId: cap }), /cannot be a sub-item/);
+  assert.equal((await repo.getOwnedItem(db, pot)).name, 'Trangia');
+  await assert.rejects(add('Self', { id: pot, childIds: [pot] }), /cannot be a sub-item/);
+  const bag = await add('Bag', { childIds: [burner.id] });
+  assert.equal((await repo.getOwnedItem(db, burner.id)).parent_item_id, bag);
+  assert.equal(tree.descendants(await repo.listOwnedItems(db), bag).length, 2);
+  await add('Bag', { id: bag, childIds: [] });
+  assert.equal((await repo.getOwnedItem(db, burner.id)).parent_item_id, null);
+  await repo.deleteOwnedItem(db, burner.id);
+  assert.equal((await repo.getOwnedItem(db, cap)).parent_item_id, null);
+});
+
+test('trip snapshots include nested parts once and packing remains independent', async t => {
+  const { db, add } = await setup(t);
+  const pot = await add('Trangia', { newChildren: ['Burner'] });
+  const burner = (await repo.listOwnedItems(db)).find(item => item.name === 'Burner');
+  const cap = await add('Cap', { parentId: burner.id });
+  const kitId = await repo.saveKit(db, { name: 'Camping', selections: [{ ownedItemId: pot, isEssential: true }, { ownedItemId: burner.id, isEssential: false }] });
+  const tripId = await repo.createTripFromKit(db, { name: 'Weekend', kitId, startDate: '2026-09-21' });
+  let rows = await repo.listTripItems(db, tripId);
+  assert.equal(rows.length, 3);
+  assert.ok(rows.every(item => item.is_essential === 1 && item.is_packed === 0));
+  const parent = rows.find(item => item.owned_item_id === pot);
+  const child = rows.find(item => item.owned_item_id === burner.id);
+  assert.equal(child.parent_item_id, parent.id);
+  assert.equal(rows.find(item => item.owned_item_id === cap).parent_item_id, child.id);
+  await repo.setTripItemPacked(db, parent.id, true);
+  rows = await repo.listTripItems(db, tripId);
+  assert.equal(rows.filter(item => item.is_packed).length, 1);
+  await add('Changed gear', { id: pot, childIds: [] });
+  await repo.deleteOwnedItem(db, burner.id);
+  rows = await repo.listTripItems(db, tripId);
+  assert.equal(rows.find(item => item.id === parent.id).name, 'Trangia');
+  assert.equal(rows.find(item => item.id === child.id).parent_item_id, parent.id);
+  await repo.resetTripChecklist(db, tripId);
+  assert.ok((await repo.listTripItems(db, tripId)).every(item => !item.is_packed));
+});
+
+test('backup round trip retains hierarchy; legacy backups and invalid cycles are handled', async t => {
+  const { db, add } = await setup(t);
+  const pot = await add('Trangia', { newChildren: ['Pan'] });
+  const kitId = await repo.saveKit(db, { name: 'Kit', selections: [{ ownedItemId: pot, isEssential: false }] });
+  const tripId = await repo.createTripFromKit(db, { name: 'Trip', kitId, startDate: '2026-09-21' });
+  importUri = await backup.createBackup(db);
+  const original = files.get(importUri);
+  await repo.deleteOwnedItem(db, pot);
+  await backup.importBackup(db);
+  assert.equal((await repo.listOwnedItems(db)).find(item => item.name === 'Pan').parent_item_id, pot);
+  assert.equal(tree.roots(await repo.listTripItems(db, tripId)).length, 1);
+  const invalid = JSON.parse(original);
+  invalid.data.owned_items.find(item => item.id === pot).parent_item_id = pot;
+  files.set(importUri, JSON.stringify(invalid));
+  await assert.rejects(backup.importBackup(db), /cannot be a sub-item/);
+  assert.equal((await repo.listOwnedItems(db)).length, 2);
+  const legacy = JSON.parse(original); legacy.version = 1;
+  for (const table of ['owned_items', 'trip_items']) for (const item of legacy.data[table]) delete item.parent_item_id;
+  files.set(importUri, JSON.stringify(legacy));
+  await backup.importBackup(db);
+  assert.ok((await repo.listOwnedItems(db)).every(item => item.parent_item_id === null));
+});
+
+test('quantity and fill targets persist, validate and snapshot independently for sub-items', async t => {
+  const { db, add } = await setup(t);
+  const bag = await add('Bag', { quantity: 2 });
+  const bottle = await add('Water bottle', { parentId: bag, quantity: 3, fillPercent: 75 });
+  const kitId = await repo.saveKit(db, { name: 'Water kit', selections: [{ ownedItemId: bag, isEssential: true }] });
+  const tripId = await repo.createTripFromKit(db, { name: 'Walk', kitId, startDate: '2026-09-21' });
+  const rows = await repo.listTripItems(db, tripId);
+  assert.equal(rows.find(item => item.owned_item_id === bag).quantity, 2);
+  const snapshot = rows.find(item => item.owned_item_id === bottle);
+  assert.equal(snapshot.quantity, 3); // Counts are totals, not multiplied by parent quantity.
+  assert.equal(snapshot.fill_percent, 75);
+  await add('Water bottle', { id: bottle, quantity: 4, fillPercent: 0 });
+  assert.equal((await repo.getOwnedItem(db, bottle)).fill_percent, 0);
+  await add('Renamed bottle', { id: bottle });
+  assert.equal((await repo.getOwnedItem(db, bottle)).quantity, 4);
+  assert.equal((await repo.getOwnedItem(db, bottle)).fill_percent, 0);
+  await add('Water bottle', { id: bottle, fillPercent: null });
+  assert.equal((await repo.getOwnedItem(db, bottle)).fill_percent, null);
+  const saved = (await repo.listTripItems(db, tripId)).find(item => item.id === snapshot.id);
+  assert.equal(saved.quantity, 3);
+  assert.equal(saved.fill_percent, 75);
+  for (const quantity of [0, -1, 1.5, NaN, Infinity, 10000]) await assert.rejects(add('Invalid', { quantity }), /Quantity/);
+  for (const fillPercent of [-1, 101, 12.5, NaN, Infinity]) await assert.rejects(add('Invalid', { fillPercent }), /Fill level/);
+  await repo.setTripItemPacked(db, snapshot.id, true);
+  await repo.resetTripChecklist(db, tripId);
+  assert.equal((await repo.listTripItems(db, tripId)).find(item => item.id === snapshot.id).fill_percent, 75);
+});
+
+test('backups preserve quantities and empty/full targets and reject invalid values before replacing data', async t => {
+  const { db, add } = await setup(t);
+  const full = await add('Full bottle', { quantity: 2, fillPercent: 100 });
+  await add('Empty bottle', { fillPercent: 0 });
+  const kitId = await repo.saveKit(db, { name: 'Kit', selections: [{ ownedItemId: full, isEssential: false }] });
+  const tripId = await repo.createTripFromKit(db, { name: 'Trip', kitId, startDate: '2026-09-21' });
+  importUri = await backup.createBackup(db);
+  const original = files.get(importUri);
+  await backup.importBackup(db);
+  assert.equal((await repo.getOwnedItem(db, full)).quantity, 2);
+  assert.equal((await repo.getOwnedItem(db, full)).fill_percent, 100);
+  assert.equal((await repo.listOwnedItems(db)).find(item => item.name === 'Empty bottle').fill_percent, 0);
+  assert.equal((await repo.listTripItems(db, tripId))[0].fill_percent, 100);
+  const invalid = JSON.parse(original); invalid.data.owned_items[0].quantity = -2;
+  files.set(importUri, JSON.stringify(invalid));
+  await assert.rejects(backup.importBackup(db), /Quantity/);
+  assert.equal((await repo.getOwnedItem(db, full)).quantity, 2);
+  const legacy = JSON.parse(original); legacy.version = 2;
+  for (const table of ['owned_items', 'trip_items']) for (const item of legacy.data[table]) { delete item.quantity; delete item.fill_percent; }
+  files.set(importUri, JSON.stringify(legacy));
+  await backup.importBackup(db);
+  assert.equal((await repo.getOwnedItem(db, full)).quantity, 1);
+  assert.equal((await repo.getOwnedItem(db, full)).fill_percent, null);
+  assert.equal((await repo.listTripItems(db, tripId))[0].quantity, 1);
+});

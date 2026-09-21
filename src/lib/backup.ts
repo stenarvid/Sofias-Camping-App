@@ -3,8 +3,10 @@ import { File, Paths } from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Sharing from 'expo-sharing';
 import { extensionFromUri, restorePhoto } from './photos';
+import { validateItemTree } from './itemTree';
+import { validatePackingDetails } from './packing';
 
-const VERSION = 1;
+const VERSION = 3;
 
 type Attachment = { uri: string; extension: string; base64: string };
 type Backup = {
@@ -44,7 +46,16 @@ export async function importBackup(db: SQLiteDatabase) {
   if (result.canceled) return false;
   const file = new File(result.assets[0].uri);
   const backup = JSON.parse(await file.text()) as Backup;
-  if (backup.app !== 'CampMate' || backup.version !== VERSION || !backup.data) throw new Error('This is not a supported CampMate backup.');
+  if (backup.app !== 'CampMate' || ![1, 2, VERSION].includes(backup.version) || !backup.data) throw new Error('This is not a supported CampMate backup.');
+  for (const table of ['owned_items', 'trip_items']) {
+    for (const item of backup.data[table] || []) validatePackingDetails(item.quantity ?? 1, item.fill_percent ?? null);
+  }
+  validateItemTree((backup.data.owned_items || []).map(item => ({ id: item.id, parent_item_id: item.parent_item_id ?? null })));
+  const tripItems = backup.data.trip_items || [];
+  validateItemTree(tripItems.map(item => ({ id: item.id, parent_item_id: item.parent_item_id ?? null })));
+  for (const item of tripItems) {
+    if (item.parent_item_id && !tripItems.some(parent => parent.id === item.parent_item_id && parent.trip_id === item.trip_id)) throw new Error('A checklist sub-item belongs to a different trip.');
+  }
 
   const uriMap = new Map<string,string>();
   for (const a of backup.attachments || []) {
@@ -58,10 +69,15 @@ export async function importBackup(db: SQLiteDatabase) {
     await db.execAsync('DELETE FROM trip_photos; DELETE FROM trip_items; DELETE FROM trips; DELETE FROM kit_items; DELETE FROM kits; DELETE FROM owned_items; DELETE FROM categories;');
     for(const r of backup.data.categories||[]) await db.runAsync('INSERT INTO categories (id,name,icon,created_at) VALUES (?,?,?,?)',r.id,r.name,r.icon,r.created_at);
     for(const r of mappedItems) await db.runAsync('INSERT INTO owned_items (id,name,description,category_id,image_uri,created_at) VALUES (?,?,?,?,?,?)',r.id,r.name,r.description,r.category_id,r.image_uri,r.created_at);
+    // Restore links after all items exist, regardless of their order in the backup.
+    for(const r of mappedItems) if(r.parent_item_id) await db.runAsync('UPDATE owned_items SET parent_item_id = ? WHERE id = ?',r.parent_item_id,r.id);
     for(const r of mappedKits) await db.runAsync('INSERT INTO kits (id,name,description,image_uri,created_at,updated_at) VALUES (?,?,?,?,?,?)',r.id,r.name,r.description,r.image_uri,r.created_at,r.updated_at);
     for(const r of backup.data.kit_items||[]) await db.runAsync('INSERT INTO kit_items (kit_id,owned_item_id,is_essential) VALUES (?,?,?)',r.kit_id,r.owned_item_id,r.is_essential);
     for(const r of backup.data.trips||[]) await db.runAsync('INSERT INTO trips (id,name,kit_id,kit_name,start_date,end_date,status,journal_text,rating,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',r.id,r.name,r.kit_id,r.kit_name,r.start_date,r.end_date,r.status,r.journal_text,r.rating,r.created_at);
     for(const r of backup.data.trip_items||[]) await db.runAsync('INSERT INTO trip_items (id,trip_id,owned_item_id,name,category_id,category_name,category_icon,is_essential,is_packed,sort_order) VALUES (?,?,?,?,?,?,?,?,?,?)',r.id,r.trip_id,r.owned_item_id,r.name,r.category_id,r.category_name,r.category_icon,r.is_essential,r.is_packed,r.sort_order);
+    for(const r of tripItems) if(r.parent_item_id) await db.runAsync('UPDATE trip_items SET parent_item_id = ? WHERE id = ?',r.parent_item_id,r.id);
+    for(const r of mappedItems) await db.runAsync('UPDATE owned_items SET quantity = ?, fill_percent = ? WHERE id = ?',r.quantity ?? 1,r.fill_percent ?? null,r.id);
+    for(const r of tripItems) await db.runAsync('UPDATE trip_items SET quantity = ?, fill_percent = ? WHERE id = ?',r.quantity ?? 1,r.fill_percent ?? null,r.id);
     for(const r of mappedPhotos) await db.runAsync('INSERT INTO trip_photos (id,trip_id,uri) VALUES (?,?,?)',r.id,r.trip_id,r.uri);
   });
   return true;

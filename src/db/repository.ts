@@ -1,6 +1,8 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Category, Kit, KitItemRow, OwnedItem, Trip, TripItem, TripPhoto } from '@/src/types/models';
 import { makeId } from '@/src/lib/id';
+import { descendants, validateItemTree } from '@/src/lib/itemTree';
+import { validatePackingDetails } from '@/src/lib/packing';
 
 export const nowIso = () => new Date().toISOString();
 
@@ -36,19 +38,50 @@ export async function getOwnedItem(db: SQLiteDatabase, id: string) {
   return db.getFirstAsync<OwnedItem>('SELECT * FROM owned_items WHERE id = ?', id);
 }
 
-export async function saveOwnedItem(db: SQLiteDatabase, input: { id?: string; name: string; description?: string; categoryId: string; imageUri?: string | null }) {
-  if (input.id) {
-    await db.runAsync(
-      'UPDATE owned_items SET name = ?, description = ?, category_id = ?, image_uri = ? WHERE id = ?',
-      input.name.trim(), input.description?.trim() || null, input.categoryId, input.imageUri || null, input.id
-    );
-    return input.id;
-  }
-  const id = makeId('item');
-  await db.runAsync(
-    'INSERT INTO owned_items (id, name, description, category_id, image_uri, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    id, input.name.trim(), input.description?.trim() || null, input.categoryId, input.imageUri || null, nowIso()
-  );
+export async function saveOwnedItem(db: SQLiteDatabase, input: {
+  id?: string; name: string; description?: string; categoryId: string; imageUri?: string | null;
+  parentId?: string | null; childIds?: string[]; newChildren?: string[];
+  quantity?: number; fillPercent?: number | null;
+}) {
+  const id = input.id ?? makeId('item');
+  await db.withTransactionAsync(async () => {
+    const items = await listOwnedItems(db);
+    const existing = items.find(item => item.id === id);
+    if (input.id && !existing) throw new Error('This item no longer exists.');
+    const quantity = input.quantity ?? existing?.quantity ?? 1;
+    const fillPercent = input.fillPercent === undefined ? existing?.fill_percent ?? null : input.fillPercent;
+    validatePackingDetails(quantity, fillPercent);
+    const parentId = input.parentId === undefined ? existing?.parent_item_id ?? null : input.parentId;
+    const tree = items.filter(item => item.id !== id).map(item => ({ ...item }));
+    tree.push({ id, parent_item_id: parentId } as OwnedItem);
+    if (input.childIds) {
+      for (const childId of input.childIds) {
+        if (!items.some(item => item.id === childId)) throw new Error('A selected sub-item no longer exists.');
+      }
+      for (const item of tree) {
+        if (input.childIds.includes(item.id)) item.parent_item_id = id;
+        else if (item.parent_item_id === id) item.parent_item_id = null;
+      }
+    }
+    validateItemTree(tree);
+    if (input.id) {
+      await db.runAsync('UPDATE owned_items SET name = ?, description = ?, category_id = ?, image_uri = ?, parent_item_id = ? WHERE id = ?',
+        input.name.trim(), input.description?.trim() || null, input.categoryId, input.imageUri || null, parentId, id);
+    } else {
+      await db.runAsync('INSERT INTO owned_items (id, name, description, category_id, image_uri, created_at, parent_item_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        id, input.name.trim(), input.description?.trim() || null, input.categoryId, input.imageUri || null, nowIso(), parentId);
+    }
+    await db.runAsync('UPDATE owned_items SET quantity = ?, fill_percent = ? WHERE id = ?', quantity, fillPercent, id);
+    if (input.childIds) {
+      await db.runAsync('UPDATE owned_items SET parent_item_id = NULL WHERE parent_item_id = ?', id);
+      for (const childId of input.childIds) await db.runAsync('UPDATE owned_items SET parent_item_id = ? WHERE id = ?', id, childId);
+    }
+    for (const name of input.newChildren ?? []) {
+      if (!name.trim()) continue;
+      await db.runAsync('INSERT INTO owned_items (id, name, category_id, created_at, parent_item_id) VALUES (?, ?, ?, ?, ?)',
+        makeId('item'), name.trim(), input.categoryId, nowIso(), id);
+    }
+  });
   return id;
 }
 
@@ -147,7 +180,7 @@ export async function listTripPhotos(db: SQLiteDatabase, tripId: string) {
 export async function createTripFromKit(db: SQLiteDatabase, input: { name: string; kitId: string; startDate: string }) {
   const kit = await getKit(db, input.kitId);
   if (!kit) throw new Error('Choose a kit first.');
-  const selected = await db.getAllAsync<{
+  const selectedRoots = await db.getAllAsync<{
     owned_item_id: string;
     name: string;
     category_id: string;
@@ -163,6 +196,17 @@ export async function createTripFromKit(db: SQLiteDatabase, input: { name: strin
     ORDER BY c.name COLLATE NOCASE, i.name COLLATE NOCASE
   `, input.kitId);
 
+  // Each owned item appears once, even when both it and its parent are selected.
+  const owned = await listOwnedItems(db);
+  const included = new Map<string, number>();
+  for (const root of selectedRoots) {
+    for (const itemId of [root.owned_item_id, ...descendants(owned, root.owned_item_id).map(item => item.id)]) {
+      included.set(itemId, Math.max(included.get(itemId) ?? 0, root.is_essential));
+    }
+  }
+  const selected = owned.filter(item => included.has(item.id));
+  const snapshotIds = new Map(selected.map(item => [item.id, makeId('tripitem')]));
+
   const tripId = makeId('trip');
   const now = nowIso();
   await db.withTransactionAsync(async () => {
@@ -174,9 +218,9 @@ export async function createTripFromKit(db: SQLiteDatabase, input: { name: strin
       const item = selected[index];
       await db.runAsync(`
         INSERT INTO trip_items
-          (id, trip_id, owned_item_id, name, category_id, category_name, category_icon, is_essential, is_packed, sort_order)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
-      `, makeId('tripitem'), tripId, item.owned_item_id, item.name, item.category_id, item.category_name, item.category_icon, item.is_essential, index);
+          (id, trip_id, owned_item_id, name, category_id, category_name, category_icon, is_essential, is_packed, sort_order, parent_item_id, quantity, fill_percent)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+      `, snapshotIds.get(item.id)!, tripId, item.id, item.name, item.category_id, item.category_name || 'Other', item.category_icon || 'cube-outline', included.get(item.id)!, index, item.parent_item_id ? snapshotIds.get(item.parent_item_id) ?? null : null, item.quantity, item.fill_percent);
     }
   });
   return tripId;

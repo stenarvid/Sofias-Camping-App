@@ -7,6 +7,9 @@ export type Category = {
 
 export type OwnedItem = {
   id: string;
+  quantity: number;
+  fill_percent: number | null;
+  parent_item_id: string | null;
   name: string;
   description: string | null;
   category_id: string;
@@ -50,6 +53,9 @@ export type Trip = {
 
 export type TripItem = {
   id: string;
+  quantity: number;
+  fill_percent: number | null;
+  parent_item_id: string | null;
   trip_id: string;
   owned_item_id: string | null;
   name: string;

@@ -9,13 +9,16 @@ import { addTripPhoto, completeTrip, deleteTrip, deleteTripPhoto, getTrip, listT
 import type { Trip, TripItem, TripPhoto } from '@/src/types/models';
 import { persistPhoto } from '@/src/lib/photos';
 import { colors } from '@/src/lib/theme';
+import { descendants, roots } from '@/src/lib/itemTree';
+import { ItemTree } from '@/src/components/ItemTree';
 
 type Filter='all'|'unpacked'|'essential';
 
 export default function TripScreen(){
  const{id}=useLocalSearchParams<{id:string}>();const db=useSQLiteContext();const[trip,setTrip]=useState<Trip|null>(null);const[items,setItems]=useState<TripItem[]>([]);const[photos,setPhotos]=useState<TripPhoto[]>([]);const[open,setOpen]=useState<Record<string,boolean>>({});const[filter,setFilter]=useState<Filter>('all');const[journal,setJournal]=useState('');const[rating,setRating]=useState<number|null>(null);
  const load=useCallback(async()=>{if(!id)return;const[t,i,p]=await Promise.all([getTrip(db,id),listTripItems(db,id),listTripPhotos(db,id)]);setTrip(t);setItems(i);setPhotos(p);setJournal(t?.journal_text||'');setRating(t?.rating??null)},[db,id]);useFocusEffect(useCallback(()=>{load()},[load]));
- const filtered=items.filter(i=>filter==='all'||(filter==='unpacked'&&!i.is_packed)||(filter==='essential'&&i.is_essential));
+ const matches=(i:TripItem)=>filter==='all'||(filter==='unpacked'&&!i.is_packed)||(filter==='essential'&&!!i.is_essential);
+ const filtered=roots(items).filter(item=>matches(item)||descendants(items,item.id).some(matches));
  const grouped=useMemo(()=>Object.entries(filtered.reduce<Record<string,TripItem[]>>((a,i)=>{(a[i.category_name]||=[]).push(i);return a},{})),[filtered]);
  const packed=items.filter(i=>i.is_packed).length;const essentialMissing=items.filter(i=>i.is_essential&&!i.is_packed).length;
  const toggle=async(item:TripItem)=>{await setTripItemPacked(db,item.id,!item.is_packed);setItems(prev=>prev.map(x=>x.id===item.id?{...x,is_packed:x.is_packed?0:1}:x))};
@@ -31,7 +34,15 @@ export default function TripScreen(){
   <Card><View style={ui.row}><View style={{flex:1}}><Text style={ui.cardTitle}>{packed}/{items.length} packed</Text><Text style={[ui.muted,{color:essentialMissing?colors.warning:colors.muted}]}>{essentialMissing?`⚠️ ${essentialMissing} essential missing`:'All essentials packed ✓'}</Text></View><Pressable onPress={reset}><Ionicons name="refresh-outline" size={24} color={colors.primary}/></Pressable></View></Card>
   <View style={{flexDirection:'row',gap:8}}>{(['all','unpacked','essential'] as Filter[]).map(f=><Pressable key={f} onPress={()=>setFilter(f)} style={{paddingHorizontal:13,paddingVertical:9,borderRadius:20,backgroundColor:filter===f?colors.primary:colors.card,borderWidth:1,borderColor:filter===f?colors.primary:colors.border}}><Text style={{fontWeight:'700',color:filter===f?colors.white:colors.text,textTransform:'capitalize'}}>{f}</Text></Pressable>)}</View>
   <Text style={ui.cardTitle}>Quick Pack</Text>
-  {grouped.map(([category,rows])=>{const key=rows[0].category_id||category;const isOpen=open[key]??true;const done=rows.filter(i=>i.is_packed).length;const warn=rows.some(i=>i.is_essential&&!i.is_packed);return <Card key={key} style={{padding:0,overflow:'hidden'}}><Pressable onPress={()=>setOpen(o=>({...o,[key]:!isOpen}))} style={{padding:14}}><View style={ui.row}><IconBadge icon={rows[0].category_icon} warning={warn}/><View style={{flex:1}}><Text style={ui.cardTitle}>{category}</Text><Text style={ui.muted}>{done}/{rows.length} packed</Text></View>{warn?<Ionicons name="warning" size={22} color={colors.warning}/>:done===rows.length?<Ionicons name="checkmark-circle" size={22} color={colors.success}/>:null}<Ionicons name={isOpen?'chevron-up':'chevron-down'} size={20} color={colors.muted}/></View></Pressable>{isOpen?rows.map((item,index)=><View key={item.id}>{index?<View style={ui.separator}/>:null}<Pressable onPress={()=>toggle(item)} style={{padding:14}}><View style={ui.row}><Ionicons name={item.is_packed?'checkbox':'square-outline'} size={26} color={item.is_packed?colors.primary:colors.muted}/><Text style={[ui.cardTitle,{flex:1,textDecorationLine:item.is_packed?'line-through':'none',opacity:item.is_packed?.65:1}]}>{item.name}</Text>{item.is_essential&&!item.is_packed?<Ionicons name="warning" size={21} color={colors.warning}/>:null}</View></Pressable></View>):null}</Card>})}
+  {grouped.map(([category,rows])=>{
+    const key=rows[0].category_id||category;const isOpen=open[key]??true;
+    const allRows=rows.flatMap(item=>[item,...descendants(items,item.id)]);
+    const done=allRows.filter(i=>i.is_packed).length;const warn=allRows.some(i=>i.is_essential&&!i.is_packed);
+    return <Card key={key} style={{padding:0,overflow:'hidden'}}>
+      <Pressable onPress={()=>setOpen(o=>({...o,[key]:!isOpen}))} style={{padding:14}} accessibilityRole="button" accessibilityState={{expanded:isOpen}}><View style={ui.row}><IconBadge icon={rows[0].category_icon} warning={warn}/><View style={{flex:1}}><Text style={ui.cardTitle}>{category}</Text><Text style={ui.muted}>{done}/{allRows.length} packed</Text></View>{warn?<Ionicons name="warning" size={22} color={colors.warning}/>:done===allRows.length?<Ionicons name="checkmark-circle" size={22} color={colors.success}/>:null}<Ionicons name={isOpen?'chevron-up':'chevron-down'} size={20} color={colors.muted}/></View></Pressable>
+      {isOpen?<ItemTree key={filter} items={items} roots={rows} matches={filter==='all'?undefined:matches} summary={children=>children.filter(item=>item.is_packed).length+'/'+children.length+' sub-items packed'} renderItem={item=><Pressable accessibilityRole="checkbox" accessibilityLabel={item.name} accessibilityState={{checked:!!item.is_packed}} onPress={()=>toggle(item)} style={{minHeight:44,justifyContent:'center'}}><View style={ui.row}><Ionicons name={item.is_packed?'checkbox':'square-outline'} size={26} color={item.is_packed?colors.primary:colors.muted}/><Text style={[ui.cardTitle,{flex:1,textDecorationLine:item.is_packed?'line-through':'none',opacity:item.is_packed?.65:1}]}>{item.name}</Text>{item.is_essential&&!item.is_packed?<Ionicons name="warning" size={21} color={colors.warning}/>:null}</View></Pressable>}/>:null}
+    </Card>;
+  })}
   <Text style={[ui.cardTitle,{marginTop:8}]}>Trip Journal</Text>
   <Field label="Notes" value={journal} onChangeText={setJournal} multiline placeholder="Best moment, what went wrong, what you forgot..."/>
   <Text style={ui.label}>Rating</Text><View style={{flexDirection:'row',gap:8}}>{[1,2,3,4,5].map(n=><Pressable key={n} onPress={()=>setRating(n)}><Ionicons name={(rating??0)>=n?'star':'star-outline'} size={32} color={colors.warning}/></Pressable>)}</View>

@@ -90,6 +90,26 @@ export async function migrateDb(db: SQLiteDatabase) {
     );
   `);
 
+  // Additive migrations preserve existing gear and historical checklists.
+  const ownedColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(owned_items)');
+  if (!ownedColumns.some(column => column.name === 'parent_item_id')) {
+    await db.execAsync('ALTER TABLE owned_items ADD COLUMN parent_item_id TEXT REFERENCES owned_items(id) ON DELETE SET NULL;');
+  }
+  const tripColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(trip_items)');
+  if (!tripColumns.some(column => column.name === 'parent_item_id')) {
+    await db.execAsync('ALTER TABLE trip_items ADD COLUMN parent_item_id TEXT;');
+  }
+  await db.execAsync('CREATE INDEX IF NOT EXISTS owned_items_parent ON owned_items(parent_item_id);');
+  for (const table of ['owned_items', 'trip_items']) {
+    const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (!columns.some(column => column.name === 'quantity')) {
+      await db.execAsync(`ALTER TABLE ${table} ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 9999 AND typeof(quantity) = 'integer');`);
+    }
+    if (!columns.some(column => column.name === 'fill_percent')) {
+      await db.execAsync(`ALTER TABLE ${table} ADD COLUMN fill_percent INTEGER CHECK (fill_percent IS NULL OR (fill_percent BETWEEN 0 AND 100 AND typeof(fill_percent) = 'integer'));`);
+    }
+  }
+
   const row = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM categories');
   if ((row?.count ?? 0) === 0) {
     const now = new Date().toISOString();
