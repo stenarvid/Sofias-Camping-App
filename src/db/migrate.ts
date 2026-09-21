@@ -20,6 +20,25 @@ export async function migrateDb(db: SQLiteDatabase) {
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
 
+    CREATE TABLE IF NOT EXISTS journals (
+      id TEXT PRIMARY KEY NOT NULL,
+      title TEXT NOT NULL,
+      latitude REAL NOT NULL CHECK(latitude BETWEEN -90 AND 90),
+      longitude REAL NOT NULL CHECK(longitude BETWEEN -180 AND 180),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS journal_posts (
+      id TEXT PRIMARY KEY NOT NULL,
+      journal_id TEXT NOT NULL REFERENCES journals(id) ON DELETE CASCADE,
+      image_uri TEXT,
+      description TEXT NOT NULL,
+      emoji TEXT NOT NULL,
+      mood TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS journal_posts_journal ON journal_posts(journal_id);
+
     CREATE TABLE IF NOT EXISTS categories (
       id TEXT PRIMARY KEY NOT NULL,
       name TEXT NOT NULL,

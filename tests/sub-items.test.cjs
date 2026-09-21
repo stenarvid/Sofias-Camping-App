@@ -16,6 +16,7 @@ class File {
   create() { files.set(this.uri, ''); }
   write(value) { files.set(this.uri, value); }
   async text() { return files.get(this.uri); }
+  async base64() { return Buffer.from(files.get(this.uri)).toString('base64'); }
 }
 function load(relative) {
   const filename = path.resolve(__dirname, '..', relative);
@@ -29,7 +30,10 @@ function load(relative) {
     if (name === 'expo-file-system') return { File, Paths: { cache: 'cache' } };
     if (name === 'expo-sharing') return { isAvailableAsync: async () => false };
     if (name === 'expo-document-picker') return { getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: importUri }] }) };
-    if (name === './photos') return {};
+    if (name === './photos') return {
+      extensionFromUri: () => 'jpg',
+      restorePhoto: (data, extension) => { const uri = `restored/${files.size}.${extension}`; files.set(uri, Buffer.from(data, 'base64').toString()); return uri; },
+    };
     return load(name.startsWith('@/') ? name.slice(2) + '.ts' : path.relative(path.resolve(__dirname, '..'), path.resolve(path.dirname(filename), name + '.ts')));
   };
   new Function('require', 'module', 'exports', source)(requireLocal, module, module.exports);
@@ -39,6 +43,7 @@ const repo = load('src/db/repository.ts');
 const { migrateDb } = load('src/db/migrate.ts');
 const tree = load('src/lib/itemTree.ts');
 const backup = load('src/lib/backup.ts');
+const journalRepo = load('src/db/journals.ts');
 function database() {
   const raw = new DatabaseSync(':memory:');
   return {
@@ -194,4 +199,47 @@ test('backups preserve quantities and empty/full targets and reject invalid valu
   assert.equal((await repo.getOwnedItem(db, full)).quantity, 1);
   assert.equal((await repo.getOwnedItem(db, full)).fill_percent, null);
   assert.equal((await repo.listTripItems(db, tripId))[0].quantity, 1);
+});
+
+test('map journals keep multiple posts, photos and moods across reloads and backups', async t => {
+  const { db } = await setup(t);
+  const journalId = await journalRepo.createJournal(db, { title: ' First Trip! ', latitude: 59.3, longitude: 18.1 });
+  files.set('photos/sunset.jpg', 'sunset image bytes');
+  await journalRepo.addJournalPost(db, { journalId, imageUri: 'photos/sunset.jpg', description: 'Sunset by the lake', emoji: '🌅', mood: 'Peaceful' });
+  const second = await journalRepo.addJournalPost(db, { journalId, imageUri: null, description: 'Morning coffee', emoji: '😊', mood: 'Rested' });
+  const [journal] = await journalRepo.listJournals(db);
+  assert.equal(journal.title, 'First Trip!');
+  assert.equal(journal.post_count, 2);
+  assert.equal(journal.cover_uri, 'photos/sunset.jpg');
+  assert.equal((await journalRepo.listJournalPosts(db, journalId))[0].id, second);
+  await migrateDb(db);
+  assert.equal((await journalRepo.listJournalPosts(db, journalId)).length, 2);
+  importUri = await backup.createBackup(db);
+  await journalRepo.deleteJournal(db, journalId);
+  assert.equal((await journalRepo.listJournalPosts(db, journalId)).length, 0);
+  await backup.importBackup(db);
+  const restored = await journalRepo.getJournal(db, journalId);
+  assert.equal(restored.latitude, 59.3);
+  assert.equal(restored.longitude, 18.1);
+  const posts = await journalRepo.listJournalPosts(db, journalId);
+  assert.equal(posts.length, 2);
+  const photo = posts.find(post => post.image_uri);
+  assert.equal(files.get(photo.image_uri), 'sunset image bytes');
+  assert.equal(photo.mood, 'Peaceful');
+  assert.equal(photo.emoji, '🌅');
+  await journalRepo.deleteJournalPost(db, second);
+  assert.equal((await journalRepo.listJournals(db))[0].post_count, 1);
+});
+
+test('journals reject invalid pins, blank titles, empty posts and orphan posts', async t => {
+  const { db } = await setup(t);
+  for (const [latitude, longitude] of [[91, 0], [0, 181], [NaN, 0], [0, Infinity]]) {
+    await assert.rejects(journalRepo.createJournal(db, { title: 'Trip', latitude, longitude }), /valid spot/);
+  }
+  await assert.rejects(journalRepo.createJournal(db, { title: ' ', latitude: 0, longitude: 0 }), /title/);
+  const journalId = await journalRepo.createJournal(db, { title: 'At the equator', latitude: 0, longitude: 0 });
+  await assert.rejects(journalRepo.addJournalPost(db, { journalId, imageUri: null, description: '', emoji: '😊', mood: '' }), /Add a photo/);
+  await assert.rejects(journalRepo.addJournalPost(db, { journalId: 'missing', imageUri: null, description: 'Hello', emoji: '😊', mood: '' }), /FOREIGN KEY/);
+  await assert.rejects(journalRepo.addJournalPost(db, { journalId, imageUri: null, description: 'Hello', emoji: '😊', mood: 'a'.repeat(161) }), /under 160/);
+  assert.equal((await journalRepo.listJournalPosts(db, journalId)).length, 0);
 });

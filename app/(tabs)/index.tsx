@@ -18,7 +18,7 @@ export default function HomeScreen() {
     { title: 'Owned Items', description: 'Add the camping gear you actually own and sort it into categories.', icon: 'cube-outline', href: '/(tabs)/items', yellow: false },
     { title: 'Kits', description: 'Select gear for each kit and decide what is essential in that specific kit.', icon: 'bag-outline', href: '/(tabs)/kits', yellow: true },
     { title: 'Quick Pack', description: 'Every trip starts unchecked. Categories collapse into tidy dropdowns.', icon: 'checkbox-outline', href: packingRoute, yellow: true },
-    { title: 'Journal', description: 'Add photos and notes so old trips turn into a little camping timeline.', icon: 'images-outline', href: '/(tabs)/trips', yellow: false },
+    { title: 'Journal', description: 'Pin your favourite places and collect photos, little moments and moods.', icon: 'images-outline', href: '/(tabs)/journal', yellow: false },
   ];
 
   return <Screen>

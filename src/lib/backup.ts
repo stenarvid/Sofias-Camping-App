@@ -5,8 +5,9 @@ import * as Sharing from 'expo-sharing';
 import { extensionFromUri, restorePhoto } from './photos';
 import { validateItemTree } from './itemTree';
 import { validatePackingDetails } from './packing';
+import { validateJournal } from '@/src/db/journals';
 
-const VERSION = 3;
+const VERSION = 4;
 
 type Attachment = { uri: string; extension: string; base64: string };
 type Backup = {
@@ -15,7 +16,7 @@ type Backup = {
   attachments: Attachment[];
 };
 
-const tables = ['categories','owned_items','kits','kit_items','trips','trip_items','trip_photos'] as const;
+const tables = ['categories','owned_items','kits','kit_items','trips','trip_items','trip_photos','journals','journal_posts'] as const;
 
 export async function createBackup(db: SQLiteDatabase) {
   const data: Record<string, any[]> = {};
@@ -25,6 +26,7 @@ export async function createBackup(db: SQLiteDatabase) {
   data.owned_items.forEach(r => r.image_uri && uris.add(r.image_uri));
   data.kits.forEach(r => r.image_uri && uris.add(r.image_uri));
   data.trip_photos.forEach(r => r.uri && uris.add(r.uri));
+  data.journal_posts.forEach(r => r.image_uri && uris.add(r.image_uri));
   const attachments: Attachment[] = [];
   for (const uri of uris) {
     try {
@@ -46,7 +48,8 @@ export async function importBackup(db: SQLiteDatabase) {
   if (result.canceled) return false;
   const file = new File(result.assets[0].uri);
   const backup = JSON.parse(await file.text()) as Backup;
-  if (backup.app !== 'CampMate' || ![1, 2, VERSION].includes(backup.version) || !backup.data) throw new Error('This is not a supported CampMate backup.');
+  if (backup.app !== 'CampMate' || ![1, 2, 3, VERSION].includes(backup.version) || !backup.data) throw new Error('This is not a supported CampMate backup.');
+  for (const journal of backup.data.journals || []) validateJournal(journal.title, journal.latitude, journal.longitude);
   for (const table of ['owned_items', 'trip_items']) {
     for (const item of backup.data[table] || []) validatePackingDetails(item.quantity ?? 1, item.fill_percent ?? null);
   }
@@ -64,8 +67,10 @@ export async function importBackup(db: SQLiteDatabase) {
   const mappedItems = (backup.data.owned_items || []).map(r => ({...r,image_uri:r.image_uri ? uriMap.get(r.image_uri) || null : null}));
   const mappedKits = (backup.data.kits || []).map(r => ({...r,image_uri:r.image_uri ? uriMap.get(r.image_uri) || null : null}));
   const mappedPhotos = (backup.data.trip_photos || []).filter(r => uriMap.has(r.uri)).map(r => ({...r,uri:uriMap.get(r.uri)!}));
+  const mappedPosts = (backup.data.journal_posts || []).map(r => ({ ...r, image_uri: r.image_uri ? uriMap.get(r.image_uri) || null : null }));
 
   await db.withTransactionAsync(async()=>{
+    await db.execAsync('DELETE FROM journal_posts; DELETE FROM journals;');
     await db.execAsync('DELETE FROM trip_photos; DELETE FROM trip_items; DELETE FROM trips; DELETE FROM kit_items; DELETE FROM kits; DELETE FROM owned_items; DELETE FROM categories;');
     for(const r of backup.data.categories||[]) await db.runAsync('INSERT INTO categories (id,name,icon,created_at) VALUES (?,?,?,?)',r.id,r.name,r.icon,r.created_at);
     for(const r of mappedItems) await db.runAsync('INSERT INTO owned_items (id,name,description,category_id,image_uri,created_at) VALUES (?,?,?,?,?,?)',r.id,r.name,r.description,r.category_id,r.image_uri,r.created_at);
@@ -79,6 +84,8 @@ export async function importBackup(db: SQLiteDatabase) {
     for(const r of mappedItems) await db.runAsync('UPDATE owned_items SET quantity = ?, fill_percent = ? WHERE id = ?',r.quantity ?? 1,r.fill_percent ?? null,r.id);
     for(const r of tripItems) await db.runAsync('UPDATE trip_items SET quantity = ?, fill_percent = ? WHERE id = ?',r.quantity ?? 1,r.fill_percent ?? null,r.id);
     for(const r of mappedPhotos) await db.runAsync('INSERT INTO trip_photos (id,trip_id,uri) VALUES (?,?,?)',r.id,r.trip_id,r.uri);
+    for(const r of backup.data.journals||[]) await db.runAsync('INSERT INTO journals (id,title,latitude,longitude,created_at,updated_at) VALUES (?,?,?,?,?,?)',r.id,r.title,r.latitude,r.longitude,r.created_at,r.updated_at);
+    for(const r of mappedPosts) await db.runAsync('INSERT INTO journal_posts (id,journal_id,image_uri,description,emoji,mood,created_at) VALUES (?,?,?,?,?,?,?)',r.id,r.journal_id,r.image_uri,r.description,r.emoji,r.mood,r.created_at);
   });
   return true;
 }

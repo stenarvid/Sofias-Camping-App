@@ -72,3 +72,24 @@ export type TripPhoto = {
   trip_id: string;
   uri: string;
 };
+
+export type Journal = {
+  id: string;
+  title: string;
+  latitude: number;
+  longitude: number;
+  created_at: string;
+  updated_at: string;
+  post_count?: number;
+  cover_uri?: string | null;
+};
+
+export type JournalPost = {
+  id: string;
+  journal_id: string;
+  image_uri: string | null;
+  description: string;
+  emoji: string;
+  mood: string;
+  created_at: string;
+};
