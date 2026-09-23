@@ -1,42 +1,126 @@
-# CampMate
+﻿# CampMate
 
-A local-first Expo camping app with:
-- Owned gear inventory
-- Custom categories and icons
-- Reusable kits
-- Per-kit essential items
-- Trips with a fresh Quick Pack checklist every time
-- Collapsible packing categories
-- Trip journals with photos
-- Map journals with draggable pins and dated photo, emoji and mood posts
-- Shareable journal text
-- Full JSON backup/restore including photos
+CampMate is a React Native camping companion for campers who want to organize gear, pack from reusable kits and remember their trips. Built with Expo SDK 57 and TypeScript for **Applikationsutveckling (APP), SUVNET25 — Inlämning 1**.
 
-## Run
+Repository: https://github.com/stenarvid/expo-init
 
-```bash
-npm install
+## Features and audience
+
+For campers and hikers: categorized gear with quantities, fill targets and nested sub-items; reusable kits and essential items; independent packing checklists; one trip page containing a place, photos, descriptions, emojis and moods. Map pins have editable place names, stickers and colors. Themes change the app's colors and scenery. JSON backup/restore includes photos.
+
+Gear and memories stay in local SQLite storage and app files. Maps and current weather require internet. Weather requests send the selected coordinates to Open-Meteo; the map downloads OpenStreetMap tiles through a Leaflet WebView. Photos and journal text are not sent to either service.
+
+## Clone, install and run in Expo Go
+
+1. Install Git and **Node.js 24 or newer** (tests use Node's built-in SQLite).
+2. Install Expo Go compatible with **Expo SDK 57** on your Android device/emulator or supported iOS device. For Android emulation, install Android Studio and start a device from Device Manager.
+3. Open a terminal and run:
+
+```sh
+git clone https://github.com/stenarvid/expo-init.git
+cd expo-init
+npm ci
 npx expo start
 ```
 
-If you are copying this into an existing Expo SDK 57 project instead of using the included package.json, install:
+4. Connect your phone to the same network. Scan the QR code using Expo Go on Android or the Camera app on iOS. For a running Android emulator, press **a** in the Expo terminal.
+5. On Windows PowerShell, if scripts are blocked, use `npm.cmd ci` and `npx.cmd expo start --android`. To clear Metro's cache, use `npx.cmd expo start --clear`.
+6. Add gear in **Items**, create a **Kit**, then start a **Trip**. Alternatively, drop a pin on the Trips map and add a checklist later. Tap **Load weather** inside a pinned trip to demonstrate the Web API.
 
-```bash
-npx expo install expo-sqlite expo-image-picker expo-file-system expo-document-picker expo-sharing
+No account, API key or environment file is required. Dependencies are pinned in package-lock.json. Android/iOS are the submission targets, not web. An Android bundle check does not replace the manual device rehearsal described below.
+
+## React Native components
+
+These components are imported from `react-native`. StyleSheet and Alert are APIs and are not counted.
+
+| Component | Purpose | Example source |
+|---|---|---|
+| View | Screen layouts, cards and rows | src/components/ui.tsx |
+| Text | Headings, labels and content | src/components/ui.tsx |
+| Pressable | Buttons, checklist controls and sticker choices | src/components/PinStickerPicker.tsx |
+| TextInput | Gear names, notes and mood inputs | src/components/ui.tsx |
+| ScrollView | Scrollable screens and theme options | src/components/ui.tsx |
+| Image | Gear and journal photos | src/components/TripMemories.tsx |
+| Modal | Theme selection overlay | src/components/ThemePicker.tsx |
+
+## Expo SDK modules
+
+| Module | Purpose | Example source |
+|---|---|---|
+| expo-sqlite | Persist gear, trips, posts and preferences | app/_layout.tsx, src/db/migrate.ts |
+| expo-image-picker | Select photos for gear and posts | src/components/TripMemories.tsx |
+| expo-file-system | Persist photos and read/write backup files | src/lib/photos.ts, src/lib/backup.ts |
+| expo-document-picker | Select a JSON backup to restore | src/lib/backup.ts |
+| expo-sharing | Export a backup using native sharing | src/lib/backup.ts |
+| expo-status-bar | Status bar appearance | app/_layout.tsx |
+
+**Expo Router is a separate requirement, not one of these modules.** Routes live in `app/`. Trip cards navigate to `/trips/<id>`; `app/trips/[id].tsx` reads that ID using `useLocalSearchParams` and loads the corresponding checklist. Item and kit editors also use route IDs.
+
+## External module and Web API (VG)
+
+**react-native-webview** is listed in [React Native Directory](https://reactnative.directory/package/react-native-webview/score). `src/components/JournalMap.tsx` uses it for a Leaflet map with draggable pins and messages between the map and native app. See [Expo SDK 57 WebView documentation](https://docs.expo.dev/versions/v57.0.0/sdk/webview/).
+
+**Open-Meteo Forecast API:** `src/lib/weather.ts` fetches JSON from `https://api.open-meteo.com/v1/forecast`, supplying the pin coordinates and requesting current temperature, wind speed and precipitation. It checks HTTP status and required JSON fields. `TripWeather.tsx` displays results, loading, errors and retry, cancels stale requests and uses a 12-second timeout. Requests happen when Load/Refresh weather is pressed. Weather is current at that location, not historical weather on the trip date.
+
+Attribution: [Open-Meteo](https://open-meteo.com/), [API documentation](https://open-meteo.com/en/docs), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Map attribution appears on the map: [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Review the [OSM tile policy](https://operations.osmfoundation.org/policies/tiles/) before distributing at scale.
+
+## Structure and data
+
+- `app/`: Expo Router screens and navigation.
+- `src/components/`: reusable UI, editors, map, posts and weather card.
+- `src/db/`: parameterized SQL, repositories and migrations.
+- `src/lib/`: hierarchy, photos, themes, backup and API helpers.
+- `tests/`: data integrity, screen callback and API regression checks.
+
+Kits snapshot into trips so inventory edits do not rewrite historical checklists. Trips own their location and posts. Former standalone journals migrate into trips with their content preserved; entries are not automatically matched by name. Old notes, ratings and photos remain available. Backups include photos and support earlier formats.
+
+## Verification
+
+```sh
+npm run typecheck
+npm test
+npx expo export --platform android --output-dir .expo/submission-check --max-workers 2
 ```
 
-Then replace your `app/` folder and copy `src/` from this project.
+Tests cover hierarchy, snapshots, quantities/fill targets, backups, journal migration, pin appearance, JSON weather/error handling and rapid packing taps/unsaved notes. They use real SQL in an in-memory database and controlled native mocks. They are not end-to-end device tests, and bundle compilation does not prove every native interaction works.
 
-## Notes
-- Kits start empty. Some common **categories** are seeded on first launch and can be edited/deleted or supplemented with custom categories.
-- A kit references Owned Items. `isEssential` belongs to the kit/item relationship, not the item itself.
-- Starting a trip snapshots the kit into a brand-new unchecked checklist.
-- Backup export embeds photos as base64 so they can be restored on another phone.
+See [docs/PRESENTATION.md](docs/PRESENTATION.md) for the manual device checklist and a roughly 12-minute presentation outline.
 
-## Trips and memories
+## AI assistance and reflection
 
-Open **Trips** for one map and trip list. Drop and drag a pin, choose its sticker and color below the map, and enter a trip name and custom place description. You can also start a trip without a pin or kit. Every trip opens one page for its location, posts, packing checklist, notes and photos; add a pin or packing kit later on the same page. Existing standalone journals are migrated into trips with their posts intact. Older trip notes, photos and checklist progress are preserved. Entries are not matched automatically by name.
+**OpenAI Codex** was used in this development conversation for feature implementation, UI/themes, bug diagnosis, optimization, the trip/journal merge, regression tests, documentation and submission preparation. Assistance was substantial and included generated code; the project is not presented as entirely handwritten.
 
-The map uses Leaflet in `react-native-webview` on Android and iOS, with OpenStreetMap tiles and visible attribution. It works in Expo Go without a Google Maps key. Map resources need an internet connection; saved journals and posts are stored locally. The map sends only pin coordinates and journal IDs back to the app; journal photos and post text stay on the device. Review the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/) before distributing at scale.
+Verification included TypeScript checking, automated SQLite/screen/API tests and Android bundle compilation. Earlier map interactions were checked in an Android emulator; the final feature set still needs the student's own manual rehearsal. Generated code and tests must be reviewed rather than assumed correct.
 
-Run checks with `npx tsc --noEmit` and `node --test tests/sub-items.test.cjs tests/trip-screen.test.cjs` (Node 24 or newer).
+Issues addressed included unsaved notes disappearing after photo updates, rapid checkbox writes, theme changes resetting the map and preserving historical data during the merge. In the presentation, explain what you personally verified, what was difficult, what you would simplify and what you learned. The student must understand and be able to explain the submitted code; this document does not claim a personal review or presentation has already happened.
+
+## Requirements checklist
+
+### G
+
+- [x] React Native, Expo and TypeScript, with at least four RN components and four Expo SDK modules.
+- [x] Component/module uses and fulfilled requirements documented in README.
+- [x] Expo Router navigation with parameterized screens.
+- [x] Incremental Git history and a configured GitHub repository.
+- [ ] Confirm public repository access and push the final submission commit.
+- [x] README title, audience, description and clone-to-Expo-Go instructions.
+- [ ] Upload the ZIP to the learning platform before **October 7, 2026 at 20:00**.
+- [ ] Complete the oral presentation on **October 7, 2026**.
+
+### VG
+
+- [ ] All G requirements complete (submission and presentation remain student actions).
+- [x] External module from React Native Directory: react-native-webview.
+- [x] JSON Web API: Open-Meteo current weather at the pin.
+- [x] AI tools, uses and verification documented above.
+- [ ] Discuss AI use and personal reflection in the presentation.
+
+## Create the submission ZIP
+
+From Windows PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-submission.ps1
+```
+
+The script creates a timestamped archive in `submission/`, includes `.git` history/config, excludes `node_modules`, local Expo caches and agent-local folders, and verifies required entries. Commit final changes before packaging; regenerate the ZIP after any edits. Check the repository while signed out, rehearse the app and upload the ZIP through the learning platform. Preparing the package does not submit the assignment.

@@ -36,6 +36,9 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+# Submission archives
+submission/
+
 # generated native folders
 /ios
 /android

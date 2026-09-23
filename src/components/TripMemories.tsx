@@ -6,6 +6,7 @@ import * as ImagePicker from 'expo-image-picker';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Button, Card, Empty, Field, useUI } from '@/src/components/ui';
 import TripLocation from './TripLocation';
+import TripWeather from './TripWeather';
 import { PinColorPicker } from '@/src/components/PinColorPicker';
 import { PinStickerPicker } from '@/src/components/PinStickerPicker';
 import { updateJournalPlace, addJournalPost, deleteJournalPost, getJournal, listJournalPosts } from '@/src/db/journals';
@@ -81,6 +82,7 @@ export default function TripMemories() {
   return <View style={{ gap: 12 }}>
     <Card style={{ backgroundColor: colors.yellow, borderColor: colors.yellowBorder }}><View style={ui.row}><Ionicons name="location-outline" size={24} color={colors.yellowInk}/><View style={{ flex: 1 }}><Text style={ui.cardTitle}>{journal.place_name || 'A little spot to remember'}</Text><Text style={ui.muted}>{journal.latitude != null && journal.longitude != null ? `${journal.latitude.toFixed(4)}, ${journal.longitude.toFixed(4)}` : 'No map pin yet'}</Text></View></View></Card>
     <TripLocation trip={journal} onSaved={load}/>
+    <TripWeather latitude={journal.latitude} longitude={journal.longitude}/>
     <Button title="Edit place & pin" icon="location-outline" variant="secondary" disabled={saving} onPress={() => { setPinSticker(journal.pin_sticker); setPinColor(journal.pin_color); setPlaceName(journal.place_name); setEditingPin(true); }} />
     {editingPin ? <Card style={{ gap: 12 }}>
       <Field label="Place name or description" placeholder="A little spot to remember" value={placeName} onChangeText={setPlaceName} maxLength={160} editable={!saving}/>
