@@ -1,10 +1,11 @@
 import type { Palette } from '@/src/lib/theme';
-﻿import { useCallback, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Button, Card, Screen, useUI } from '@/src/components/ui';
+import { ThemePicker } from '@/src/components/ThemePicker';
 import { CampLandscape } from '@/src/components/CampLandscape';
 import { listTrips, listKits, listOwnedItems } from '@/src/db/repository';
 import type { Trip } from '@/src/types/models';

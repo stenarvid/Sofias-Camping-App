@@ -44,6 +44,7 @@ const { migrateDb } = load('src/db/migrate.ts');
 const tree = load('src/lib/itemTree.ts');
 const backup = load('src/lib/backup.ts');
 const journalRepo = load('src/db/journals.ts');
+const themePreference = load('src/db/themePreference.ts');
 const { seasonForDate, seasonalPalettes } = load('src/lib/theme.ts');
 
 test('seasonal colors cover every local-calendar month and season boundary', () => {
@@ -53,6 +54,20 @@ test('seasonal colors cover every local-calendar month and season boundary', () 
     assert.equal(seasonForDate(new Date(2026, month + 1, 0, 23, 59)), season);
     for (const value of Object.values(seasonalPalettes[season])) assert.match(value, /^#[0-9a-f]{6}$/i);
   });
+});
+
+test('manual theme selection persists through migrations and rejects invalid themes', async t => {
+  const { db } = await setup(t);
+  assert.equal(await themePreference.readTheme(db), 'spring');
+  for (const theme of ['winter', 'summer', 'autumn', 'lavender', 'ocean', 'sunset', 'spring']) {
+    await themePreference.saveTheme(db, theme);
+    await migrateDb(db);
+    assert.equal(await themePreference.readTheme(db), theme);
+  }
+  await assert.rejects(themePreference.saveTheme(db, 'invalid'), /Unknown theme/);
+  assert.equal(await themePreference.readTheme(db), 'spring');
+  await db.runAsync('UPDATE app_preferences SET value = ? WHERE key = ?', 'unknown-old-theme', 'theme');
+  assert.equal(await themePreference.readTheme(db), 'spring');
 });
 function database() {
   const raw = new DatabaseSync(':memory:');

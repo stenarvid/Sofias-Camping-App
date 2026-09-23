@@ -1,5 +1,5 @@
 import type { Palette } from '@/src/lib/theme';
-﻿import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { Journal } from '@/src/types/models';
@@ -61,7 +61,7 @@ export default function JournalMap({ journals, draft, onPlace, onOpen }: Props) 
   }, [journals, draft, ready]);
   return <View style={{ gap: 8 }}>
     <View style={styles.container}>
-      <WebView ref={web} key={attempt} source={source} originWhitelist={['*']} javaScriptEnabled scrollEnabled={false} nestedScrollEnabled
+      <WebView ref={web} key={attempt} source={source} originWhitelist={['*']} javaScriptEnabled scrollEnabled={false} nestedScrollEnabled onLoadStart={() => setReady(false)}
         userAgent="CampMate/1.0 (camping journal; ReactNativeWebView)"
         onShouldStartLoadWithRequest={request => {
           if (request.url === 'about:blank' || request.url.startsWith('https://campmate.local/')) return true;

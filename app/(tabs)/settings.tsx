@@ -1,12 +1,14 @@
-﻿import { Alert, Pressable, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Card, Screen, Title, useUI } from '@/src/components/ui';
 import { createBackup, importBackup } from '@/src/lib/backup';
+import { ThemePicker } from '@/src/components/ThemePicker';
+import { themeNames } from '@/src/lib/theme';
 import { useTheme } from '@/src/components/ThemeProvider';
 
 export default function Settings() {
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const ui = useUI();
 
   const db = useSQLiteContext();
@@ -34,7 +36,7 @@ export default function Settings() {
     </Card>
     <Text style={ui.muted}>Importing a backup replaces the data currently saved on this device.</Text>
     <Text style={[ui.cardTitle, { marginTop: 12 }]}>Appearance</Text>
-    <Card style={{gap:6}}><View style={ui.row}><Ionicons name="color-palette-outline" size={22} color={colors.primary}/><Text style={[ui.label,{flex:1}]}>Seasonal colors</Text><Text style={[ui.muted,{textTransform:'capitalize'}]}>{season}</Text></View><Text style={ui.muted}>White winters, pink springs, green summers and amber autumns. Selected when the app starts, using your device?s month and Northern Hemisphere seasons.</Text></Card>
+<Card style={{gap:12}}><View style={ui.row}><Text style={[ui.label,{flex:1}]}>Theme: {themeNames[theme]}</Text><ThemePicker/></View><Text style={ui.muted}>Pick your palette and scenery. Your choice stays the same until you change it.</Text></Card>
     <Text style={[ui.cardTitle, { marginTop: 12 }]}>About CampMate</Text>
     <Card style={{ gap: 12 }}><View style={ui.row}><Text style={[ui.label, { flex: 1 }]}>Your camping companion</Text><Ionicons name="bonfire-outline" size={21} color={colors.primary}/></View><View style={ui.separator}/><Text style={ui.muted}>Your gear and memories stay on this device. No account needed.</Text></Card>
   </Screen>;
