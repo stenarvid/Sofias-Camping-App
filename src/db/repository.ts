@@ -1,10 +1,26 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Category, Kit, KitItemRow, OwnedItem, Trip, TripItem, TripPhoto } from '@/src/types/models';
 import { makeId } from '@/src/lib/id';
-import { descendants, validateItemTree } from '@/src/lib/itemTree';
+import { descendants, indexChildren, validateItemTree } from '@/src/lib/itemTree';
 import { validatePackingDetails } from '@/src/lib/packing';
 
 export const nowIso = () => new Date().toISOString();
+
+export async function getHomeSummary(db: SQLiteDatabase) {
+  const counts = await db.getFirstAsync<{ trips: number; kits: number; items: number }>(`
+    SELECT (SELECT COUNT(*) FROM trips) AS trips,
+           (SELECT COUNT(*) FROM kits) AS kits,
+           (SELECT COUNT(*) FROM owned_items) AS items
+  `);
+  const active = await db.getFirstAsync<Trip>(`
+    SELECT t.*,
+      (SELECT COUNT(*) FROM trip_items WHERE trip_id = t.id AND is_packed = 1) AS packed_count,
+      (SELECT COUNT(*) FROM trip_items WHERE trip_id = t.id) AS total_count
+    FROM trips t WHERE t.status = 'active'
+    ORDER BY t.created_at DESC LIMIT 1
+  `);
+  return { counts: counts ?? { trips: 0, kits: 0, items: 0 }, active };
+}
 
 export async function listCategories(db: SQLiteDatabase) {
   return db.getAllAsync<Category>('SELECT * FROM categories ORDER BY name COLLATE NOCASE');
@@ -157,6 +173,8 @@ export async function duplicateKit(db: SQLiteDatabase, id: string) {
 export async function listTrips(db: SQLiteDatabase) {
   return db.getAllAsync<Trip>(`
     SELECT t.*,
+      (SELECT COUNT(*) FROM trip_posts WHERE trip_id = t.id) AS post_count,
+      (SELECT image_uri FROM trip_posts WHERE trip_id = t.id AND image_uri IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1) AS cover_uri,
       SUM(CASE WHEN ti.is_packed = 1 THEN 1 ELSE 0 END) AS packed_count,
       COUNT(ti.id) AS total_count
     FROM trips t LEFT JOIN trip_items ti ON ti.trip_id = t.id
@@ -177,7 +195,7 @@ export async function listTripPhotos(db: SQLiteDatabase, tripId: string) {
   return db.getAllAsync<TripPhoto>('SELECT * FROM trip_photos WHERE trip_id = ? ORDER BY rowid', tripId);
 }
 
-export async function createTripFromKit(db: SQLiteDatabase, input: { name: string; kitId: string; startDate: string }) {
+export async function createTripFromKit(db: SQLiteDatabase, input: { name: string; kitId: string; startDate: string; existingTripId?: string }) {
   const kit = await getKit(db, input.kitId);
   if (!kit) throw new Error('Choose a kit first.');
   const selectedRoots = await db.getAllAsync<{
@@ -198,19 +216,25 @@ export async function createTripFromKit(db: SQLiteDatabase, input: { name: strin
 
   // Each owned item appears once, even when both it and its parent are selected.
   const owned = await listOwnedItems(db);
+  const childrenByParent = indexChildren(owned);
   const included = new Map<string, number>();
   for (const root of selectedRoots) {
-    for (const itemId of [root.owned_item_id, ...descendants(owned, root.owned_item_id).map(item => item.id)]) {
+    for (const itemId of [root.owned_item_id, ...descendants(owned, root.owned_item_id, childrenByParent).map(item => item.id)]) {
       included.set(itemId, Math.max(included.get(itemId) ?? 0, root.is_essential));
     }
   }
   const selected = owned.filter(item => included.has(item.id));
   const snapshotIds = new Map(selected.map(item => [item.id, makeId('tripitem')]));
 
-  const tripId = makeId('trip');
+  const tripId = input.existingTripId ?? makeId('trip');
   const now = nowIso();
   await db.withTransactionAsync(async () => {
-    await db.runAsync(
+    if (input.existingTripId) {
+      const trip = await getTrip(db, tripId);
+      if (!trip) throw new Error('Trip no longer exists.');
+      if (trip.kit_id || (await listTripItems(db, tripId)).length) throw new Error('This trip already has a checklist.');
+      await db.runAsync('UPDATE trips SET kit_id = ?, kit_name = ? WHERE id = ?', kit.id, kit.name, tripId);
+    } else await db.runAsync(
       'INSERT INTO trips (id, name, kit_id, kit_name, start_date, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       tripId, input.name.trim(), kit.id, kit.name, input.startDate, 'active', now
     );

@@ -5,9 +5,11 @@ import * as Sharing from 'expo-sharing';
 import { extensionFromUri, restorePhoto } from './photos';
 import { validateItemTree } from './itemTree';
 import { validatePackingDetails } from './packing';
+import { validatePinSticker, validatePinDetails } from './pinStickers';
 import { validateJournal } from '@/src/db/journals';
 
-const VERSION = 4;
+import { mergeLegacyJournals } from '@/src/db/mergeJournals';
+const VERSION = 7;
 
 type Attachment = { uri: string; extension: string; base64: string };
 type Backup = {
@@ -16,7 +18,7 @@ type Backup = {
   attachments: Attachment[];
 };
 
-const tables = ['categories','owned_items','kits','kit_items','trips','trip_items','trip_photos','journals','journal_posts'] as const;
+const tables = ['categories','owned_items','kits','kit_items','trips','trip_items','trip_photos','journals','journal_posts','trip_posts'] as const;
 
 export async function createBackup(db: SQLiteDatabase) {
   const data: Record<string, any[]> = {};
@@ -26,6 +28,7 @@ export async function createBackup(db: SQLiteDatabase) {
   data.owned_items.forEach(r => r.image_uri && uris.add(r.image_uri));
   data.kits.forEach(r => r.image_uri && uris.add(r.image_uri));
   data.trip_photos.forEach(r => r.uri && uris.add(r.uri));
+  data.trip_posts.forEach(r => r.image_uri && uris.add(r.image_uri));
   data.journal_posts.forEach(r => r.image_uri && uris.add(r.image_uri));
   const attachments: Attachment[] = [];
   for (const uri of uris) {
@@ -48,18 +51,18 @@ export async function importBackup(db: SQLiteDatabase) {
   if (result.canceled) return false;
   const file = new File(result.assets[0].uri);
   const backup = JSON.parse(await file.text()) as Backup;
-  if (!backup || backup.app !== 'CampMate' || ![1, 2, 3, VERSION].includes(backup.version) || !backup.data || typeof backup.data !== 'object' || Array.isArray(backup.data)) throw new Error('This is not a supported CampMate backup.');
+  if (!backup || backup.app !== 'CampMate' || ![1, 2, 3, 4, 5, 6, VERSION].includes(backup.version) || !backup.data || typeof backup.data !== 'object' || Array.isArray(backup.data)) throw new Error('This is not a supported CampMate backup.');
   // Missing tables are not empty tables: reject truncated exports before any deletion.
   for (const table of tables) {
     const rows = backup.data[table];
-    const optionalLegacyTable = backup.version < 4 && (table === 'journals' || table === 'journal_posts');
+    const optionalLegacyTable = (backup.version < 4 && (table === 'journals' || table === 'journal_posts')) || (backup.version < 7 && table === 'trip_posts');
     if (rows === undefined && optionalLegacyTable) continue;
     if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
       throw new Error(`The backup is incomplete or damaged (${table}). Your current data has not been replaced.`);
     }
   }
   if (backup.attachments !== undefined && !Array.isArray(backup.attachments)) throw new Error('The backup attachments are damaged.');
-  for (const journal of backup.data.journals || []) validateJournal(journal.title, journal.latitude, journal.longitude);
+  for (const journal of backup.data.journals || []) { validateJournal(journal.title, journal.latitude, journal.longitude); validatePinSticker(journal.pin_sticker ?? ''); validatePinDetails(journal.pin_color ?? '', journal.place_name ?? ''); }
   for (const table of ['owned_items', 'trip_items']) {
     for (const item of backup.data[table] || []) validatePackingDetails(item.quantity ?? 1, item.fill_percent ?? null);
   }
@@ -70,6 +73,10 @@ export async function importBackup(db: SQLiteDatabase) {
     if (item.parent_item_id && !tripItems.some(parent => parent.id === item.parent_item_id && parent.trip_id === item.trip_id)) throw new Error('A checklist sub-item belongs to a different trip.');
   }
 
+  for (const trip of backup.data.trips) {
+    validatePinSticker(trip.pin_sticker ?? ''); validatePinDetails(trip.pin_color ?? '', trip.place_name ?? '');
+    if (trip.latitude != null || trip.longitude != null) validateJournal(trip.name, trip.latitude, trip.longitude);
+  }
   const uriMap = new Map<string,string>();
   for (const a of backup.attachments || []) {
     try { uriMap.set(a.uri, restorePhoto(a.base64, a.extension, 'import')); } catch { /* skip corrupt attachment */ }
@@ -89,13 +96,16 @@ export async function importBackup(db: SQLiteDatabase) {
     for(const r of mappedKits) await db.runAsync('INSERT INTO kits (id,name,description,image_uri,created_at,updated_at) VALUES (?,?,?,?,?,?)',r.id,r.name,r.description,r.image_uri,r.created_at,r.updated_at);
     for(const r of backup.data.kit_items||[]) await db.runAsync('INSERT INTO kit_items (kit_id,owned_item_id,is_essential) VALUES (?,?,?)',r.kit_id,r.owned_item_id,r.is_essential);
     for(const r of backup.data.trips||[]) await db.runAsync('INSERT INTO trips (id,name,kit_id,kit_name,start_date,end_date,status,journal_text,rating,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',r.id,r.name,r.kit_id,r.kit_name,r.start_date,r.end_date,r.status,r.journal_text,r.rating,r.created_at);
+    for (const r of backup.data.trips) await db.runAsync('UPDATE trips SET latitude=?,longitude=?,pin_sticker=?,pin_color=?,place_name=?,updated_at=?,legacy_journal_id=? WHERE id=?', r.latitude ?? null,r.longitude ?? null,r.pin_sticker ?? '',r.pin_color ?? '',r.place_name ?? '',r.updated_at ?? null,r.legacy_journal_id ?? null,r.id);
     for(const r of backup.data.trip_items||[]) await db.runAsync('INSERT INTO trip_items (id,trip_id,owned_item_id,name,category_id,category_name,category_icon,is_essential,is_packed,sort_order) VALUES (?,?,?,?,?,?,?,?,?,?)',r.id,r.trip_id,r.owned_item_id,r.name,r.category_id,r.category_name,r.category_icon,r.is_essential,r.is_packed,r.sort_order);
     for(const r of tripItems) if(r.parent_item_id) await db.runAsync('UPDATE trip_items SET parent_item_id = ? WHERE id = ?',r.parent_item_id,r.id);
     for(const r of mappedItems) await db.runAsync('UPDATE owned_items SET quantity = ?, fill_percent = ? WHERE id = ?',r.quantity ?? 1,r.fill_percent ?? null,r.id);
     for(const r of tripItems) await db.runAsync('UPDATE trip_items SET quantity = ?, fill_percent = ? WHERE id = ?',r.quantity ?? 1,r.fill_percent ?? null,r.id);
     for(const r of mappedPhotos) await db.runAsync('INSERT INTO trip_photos (id,trip_id,uri) VALUES (?,?,?)',r.id,r.trip_id,r.uri);
-    for(const r of backup.data.journals||[]) await db.runAsync('INSERT INTO journals (id,title,latitude,longitude,created_at,updated_at) VALUES (?,?,?,?,?,?)',r.id,r.title,r.latitude,r.longitude,r.created_at,r.updated_at);
+    for(const r of backup.data.journals||[]) await db.runAsync('INSERT INTO journals (id,title,latitude,longitude,created_at,updated_at,pin_sticker,pin_color,place_name) VALUES (?,?,?,?,?,?,?,?,?)',r.id,r.title,r.latitude,r.longitude,r.created_at,r.updated_at,r.pin_sticker ?? '',r.pin_color ?? '',r.place_name ?? '');
     for(const r of mappedPosts) await db.runAsync('INSERT INTO journal_posts (id,journal_id,image_uri,description,emoji,mood,created_at) VALUES (?,?,?,?,?,?,?)',r.id,r.journal_id,r.image_uri,r.description,r.emoji,r.mood,r.created_at);
+    for (const r of backup.data.trip_posts || []) await db.runAsync('INSERT INTO trip_posts (id,trip_id,image_uri,description,emoji,mood,created_at) VALUES (?,?,?,?,?,?,?)',r.id,r.trip_id,r.image_uri ? uriMap.get(r.image_uri) || null : null,r.description,r.emoji,r.mood,r.created_at);
+    await mergeLegacyJournals(db);
   });
   return true;
 }

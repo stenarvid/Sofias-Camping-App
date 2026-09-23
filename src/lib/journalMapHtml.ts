@@ -1,4 +1,5 @@
 import type { Palette } from './theme';
+import { pinStickers, pinColors } from './pinStickers';
 
 export const makeJournalMapHtml = (colors: Palette) => `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
@@ -14,9 +15,16 @@ export const makeJournalMapHtml = (colors: Palette) => `<!DOCTYPE html><html><he
   tiles.on('tileerror',function(){send({type:'tiles-error'});});
   tiles.on('tileload',function(){send({type:'tiles-ok'});});
   var saved=L.layerGroup().addTo(map),draft=null,initial=true;
-  function icon(isDraft){return L.divIcon({className:'',html:'<div class="pin '+(isDraft?'draft':'')+'"></div>',iconSize:[31,31],iconAnchor:[15,36]});}
+  var stickers=${JSON.stringify(pinStickers.map(sticker => sticker.value))};
+  var pinColors=${JSON.stringify(pinColors.map(color => color.value))};
+  function icon(isDraft,sticker,color){
+    var safe=stickers.indexOf(sticker)>=0?sticker:'';
+    var background=pinColors.indexOf(color)>=0 && color?color:'var(--pin)';
+    return L.divIcon({className:'',html:'<div class="pin '+(isDraft?'draft':'')+'" style="width:34px;height:34px;background:'+background+'"><span style="display:block;transform:rotate(45deg);text-align:center;font-size:24px;line-height:34px">'+safe+'</span></div>',iconSize:[40,40],iconAnchor:[20,48]});
+  }
   function place(point){var wrapped=point.wrap();send({type:'place',latitude:wrapped.lat,longitude:wrapped.lng});}
   map.on('click',function(event){place(event.latlng);});
+  window.refreshMap=function(){setTimeout(function(){map.invalidateSize();},100);};
   window.dropPin=function(){place(map.getCenter());};
   window.syncMap=function(data){
     if(data.palette){
@@ -27,13 +35,13 @@ export const makeJournalMapHtml = (colors: Palette) => `<!DOCTYPE html><html><he
     if(initial){if(data.journals.length){map.setView([data.journals[0].latitude,data.journals[0].longitude],11);}initial=false;}
     saved.clearLayers();
     data.journals.forEach(function(journal){
-      var marker=L.marker([journal.latitude,journal.longitude],{icon:icon(false),title:journal.title}).addTo(saved);
+      var marker=L.marker([journal.latitude,journal.longitude],{icon:icon(false,journal.pin_sticker,journal.pin_color),title:journal.title}).addTo(saved);
       marker.on('click',function(){send({type:'open',id:journal.id});});
     });
     if(data.draft){
       var position=[data.draft.latitude,data.draft.longitude];
-      if(draft){draft.setLatLng(position);}
-      else{draft=L.marker(position,{draggable:true,icon:icon(true),title:'Drag to your spot'}).addTo(map);draft.on('dragend',function(){place(draft.getLatLng());});}
+      if(draft){draft.setLatLng(position);draft.setIcon(icon(true,data.draftSticker,data.draftColor));}
+      else{draft=L.marker(position,{draggable:true,icon:icon(true,data.draftSticker,data.draftColor),title:'Drag to your spot'}).addTo(map);draft.on('dragend',function(){place(draft.getLatLng());});}
     }else if(draft){map.removeLayer(draft);draft=null;}
   };
   send({type:'ready'});

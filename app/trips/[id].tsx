@@ -10,6 +10,8 @@ import type { Trip, TripItem, TripPhoto } from '@/src/types/models';
 import { persistPhoto } from '@/src/lib/photos';
 import { useTheme } from '@/src/components/ThemeProvider';
 import { descendants, roots } from '@/src/lib/itemTree';
+import TripMemories from '@/src/components/TripMemories';
+import TripKitPicker from '@/src/components/TripKitPicker';
 import { ItemTree } from '@/src/components/ItemTree';
 
 type Filter='all'|'unpacked'|'essential';
@@ -44,7 +46,9 @@ export default function TripScreen(){
  if(!trip)return <Screen><Text style={ui.muted}>Loading trip…</Text></Screen>;
  return <Screen>
   <View><Text style={{fontSize:27,fontWeight:'800',color:colors.text}}>{trip.name}</Text><Text style={ui.muted}>{trip.start_date} · {trip.kit_name}</Text></View>
-  <Card><View style={ui.row}><View style={{flex:1}}><Text style={ui.cardTitle}>{packed}/{items.length} packed</Text><Text style={[ui.muted,{color:essentialMissing?colors.warning:colors.muted}]}>{essentialMissing?`⚠️ ${essentialMissing} essential missing`:'All essentials packed ✓'}</Text></View><Pressable disabled={packingSaving} onPress={reset}><Ionicons name="refresh-outline" size={24} color={colors.primary}/></Pressable></View></Card>
+  <TripMemories/>
+  {!trip.kit_id && !items.length ? <TripKitPicker trip={trip} onSaved={load}/> : null}
+  {items.length || trip.kit_id ? <View style={{gap:12}}><Card><View style={ui.row}><View style={{flex:1}}><Text style={ui.cardTitle}>{packed}/{items.length} packed</Text><Text style={[ui.muted,{color:essentialMissing?colors.warning:colors.muted}]}>{essentialMissing?`⚠️ ${essentialMissing} essential missing`:'All essentials packed ✓'}</Text></View><Pressable disabled={packingSaving} onPress={reset}><Ionicons name="refresh-outline" size={24} color={colors.primary}/></Pressable></View></Card>
   <View style={{flexDirection:'row',gap:8}}>{(['all','unpacked','essential'] as Filter[]).map(f=><Pressable key={f} onPress={()=>setFilter(f)} style={{paddingHorizontal:13,paddingVertical:9,borderRadius:20,backgroundColor:filter===f?colors.primary:colors.card,borderWidth:1,borderColor:filter===f?colors.primary:colors.border}}><Text style={{fontWeight:'700',color:filter===f?colors.white:colors.text,textTransform:'capitalize'}}>{f}</Text></Pressable>)}</View>
   <View style={{gap:8}}><View style={ui.row}><Text style={[ui.cardTitle,{flex:1}]}>Quick Pack</Text><Text style={ui.muted}>{items.length ? Math.round(packed/items.length*100) : 0}% ready</Text></View><View accessibilityRole="progressbar" accessibilityValue={{min:0,max:items.length,now:packed}} style={{height:7,borderRadius:4,backgroundColor:colors.primarySoft,overflow:'hidden'}}><View style={{height:'100%',width:`${items.length ? packed/items.length*100 : 0}%`,backgroundColor:colors.primary,borderRadius:4}}/></View></View>
   {grouped.map(([category,rows])=>{
@@ -56,7 +60,8 @@ export default function TripScreen(){
       {isOpen?<ItemTree key={filter} items={items} roots={rows} matches={filter==='all'?undefined:matches} summary={children=>children.filter(item=>item.is_packed).length+'/'+children.length+' sub-items packed'} renderItem={item=><Pressable accessibilityRole="checkbox" accessibilityLabel={item.name} accessibilityState={{checked:!!item.is_packed,disabled:packingSaving}} disabled={packingSaving} onPress={()=>toggle(item)} style={{minHeight:44,justifyContent:'center'}}><View style={ui.row}><Ionicons name={item.is_packed?'checkbox':'square-outline'} size={26} color={item.is_packed?colors.primary:colors.muted}/><Text style={[ui.cardTitle,{flex:1,textDecorationLine:item.is_packed?'line-through':'none',opacity:item.is_packed?.65:1}]}>{item.name}</Text>{item.is_essential&&!item.is_packed?<Ionicons name="warning" size={21} color={colors.warning}/>:null}</View></Pressable>}/>:null}
     </Card>;
   })}
-  <Text style={[ui.cardTitle,{marginTop:8}]}>Trip Journal</Text>
+  </View> : null}
+  <Text style={[ui.cardTitle,{marginTop:8}]}>Trip notes & rating</Text>
   <Field label="Notes" value={journal} onChangeText={setJournal} multiline placeholder="Best moment, what went wrong, what you forgot..."/>
   <Text style={ui.label}>Rating</Text><View style={{flexDirection:'row',gap:8}}>{[1,2,3,4,5].map(n=><Pressable key={n} onPress={()=>setRating(n)}><Ionicons name={(rating??0)>=n?'star':'star-outline'} size={32} color={colors.warning}/></Pressable>)}</View>
   <View style={{flexDirection:'row',flexWrap:'wrap',gap:9}}>{photos.map(p=><View key={p.id} style={{position:'relative'}}><Image source={{uri:p.uri}} style={{width:100,height:100,borderRadius:14}}/><Pressable onPress={()=>Alert.alert('Remove photo?','',[{text:'Cancel',style:'cancel'},{text:'Remove',style:'destructive',onPress:async()=>{await deleteTripPhoto(db,p.id);load()}}])} style={{position:'absolute',right:5,top:5,backgroundColor:'rgba(0,0,0,.55)',borderRadius:20,padding:4}}><Ionicons name="close" size={18} color="white"/></Pressable></View>)}</View>

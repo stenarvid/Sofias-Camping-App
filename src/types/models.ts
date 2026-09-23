@@ -37,6 +37,14 @@ export type KitItemRow = OwnedItem & {
 };
 
 export type Trip = {
+  latitude: number | null;
+  longitude: number | null;
+  pin_sticker: string;
+  pin_color: string;
+  place_name: string;
+  updated_at: string | null;
+  post_count?: number;
+  cover_uri?: string | null;
   id: string;
   name: string;
   kit_id: string | null;
@@ -74,10 +82,16 @@ export type TripPhoto = {
 };
 
 export type Journal = {
+  packed_count?: number;
+  total_count?: number;
+  status?: string;
+  pin_color: string;
+  place_name: string;
+  pin_sticker: string;
   id: string;
   title: string;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   created_at: string;
   updated_at: string;
   post_count?: number;

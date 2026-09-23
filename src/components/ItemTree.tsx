@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/src/components/ThemeProvider';
-import { descendants } from '@/src/lib/itemTree';
+import { descendants, indexChildren } from '@/src/lib/itemTree';
 import { useUI } from './ui';
 import { PackingDetails } from './PackingDetails';
 
@@ -19,11 +19,12 @@ export function ItemTree<T extends Item>({ items, roots, renderItem, matches, su
   const ui = useUI();
 
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const childrenByParent = useMemo(() => indexChildren(items), [items]);
   const render = (item: T, depth: number, ancestors: Set<string>): ReactNode => {
     if (ancestors.has(item.id)) return null;
-    const nested = descendants(items, item.id);
+    const nested = descendants(items, item.id, childrenByParent);
     if (matches && !matches(item) && !nested.some(matches)) return null;
-    const children = items.filter(child => child.parent_item_id === item.id);
+    const children = childrenByParent.get(item.id) ?? [];
     const expanded = open[item.id] ?? !!matches;
     const path = new Set([...ancestors, item.id]);
     return <View key={item.id}>

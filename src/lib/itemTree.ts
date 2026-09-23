@@ -1,17 +1,28 @@
 type TreeItem = { id: string; parent_item_id: string | null };
 
-export function descendants<T extends TreeItem>(items: T[], id: string): T[] {
+export function indexChildren<T extends TreeItem>(items: T[]): Map<string, T[]> {
+  const children = new Map<string, T[]>();
+  for (const item of items) {
+    if (!item.parent_item_id) continue;
+    const siblings = children.get(item.parent_item_id);
+    if (siblings) siblings.push(item);
+    else children.set(item.parent_item_id, [item]);
+  }
+  return children;
+}
+
+export function descendants<T extends TreeItem>(items: T[], id: string, children = indexChildren(items)): T[] {
   const seen = new Set([id]);
   const result: T[] = [];
-  const visit = (parent: string) => {
-    for (const item of items) {
-      if (item.parent_item_id !== parent || seen.has(item.id)) continue;
-      seen.add(item.id);
-      result.push(item);
-      visit(item.id);
-    }
-  };
-  visit(id);
+  const pending = [...(children.get(id) ?? [])].reverse();
+  while (pending.length) {
+    const item = pending.pop()!;
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    result.push(item);
+    const nested = children.get(item.id) ?? [];
+    for (let i = nested.length - 1; i >= 0; i--) pending.push(nested[i]);
+  }
   return result;
 }
 

@@ -36,6 +36,8 @@ function screenHarness() {
     '@/src/lib/photos': { persistPhoto: uri => uri },
     '@/src/components/ThemeProvider': { useTheme: () => ({ colors: {} }) },
     '@/src/lib/itemTree': { roots: items => items, descendants: () => [] },
+    '@/src/components/TripMemories': { default: 'TripMemories', __esModule: true },
+    '@/src/components/TripKitPicker': { default: 'TripKitPicker', __esModule: true },
     '@/src/components/ItemTree': { ItemTree: 'ItemTree' },
   };
   const filename = path.resolve(__dirname, '../app/trips/[id].tsx');

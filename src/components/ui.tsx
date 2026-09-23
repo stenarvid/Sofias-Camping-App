@@ -6,7 +6,7 @@ import { useTheme } from '@/src/components/ThemeProvider';
 
 export function Screen({ children, scroll = true }: PropsWithChildren<{ scroll?: boolean }>) {
   const { colors } = useTheme();
-  const styles = createStyles(colors);
+  const styles = getStyles(colors);
 
   if (!scroll) return <View style={styles.screen}>{children}</View>;
   return <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
@@ -14,21 +14,21 @@ export function Screen({ children, scroll = true }: PropsWithChildren<{ scroll?:
 
 export function Title({ children, subtitle }: PropsWithChildren<{ subtitle?: string }>) {
   const { colors } = useTheme();
-  const styles = createStyles(colors);
+  const styles = getStyles(colors);
 
   return <View style={{ marginBottom: 4 }}><Text style={styles.title}>{children}</Text>{subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}</View>;
 }
 
 export function Card({ children, style }: PropsWithChildren<{ style?: ViewStyle | ViewStyle[] }>) {
   const { colors } = useTheme();
-  const styles = createStyles(colors);
+  const styles = getStyles(colors);
 
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
 export function Field(props: TextInputProps & { label: string }) {
   const { colors } = useTheme();
-  const styles = createStyles(colors);
+  const styles = getStyles(colors);
 
   const { label, multiline, ...rest } = props;
   return <View style={{ gap: 6 }}><Text style={styles.label}>{label}</Text><TextInput {...rest} multiline={multiline} placeholderTextColor={colors.muted} style={[styles.input, multiline && { minHeight: 88, textAlignVertical: 'top' }]} /></View>;
@@ -36,7 +36,7 @@ export function Field(props: TextInputProps & { label: string }) {
 
 export function Button({ title, onPress, icon, variant = 'primary', disabled = false }: { title: string; onPress: () => void; icon?: keyof typeof Ionicons.glyphMap; variant?: 'primary' | 'secondary' | 'danger'; disabled?: boolean }) {
   const { colors } = useTheme();
-  const styles = createStyles(colors);
+  const styles = getStyles(colors);
 
   const variantStyle = variant === 'primary' ? styles.buttonPrimary : variant === 'danger' ? styles.buttonDanger : styles.buttonSecondary;
   const textStyle = variant === 'secondary' ? styles.buttonTextSecondary : styles.buttonTextPrimary;
@@ -45,14 +45,14 @@ export function Button({ title, onPress, icon, variant = 'primary', disabled = f
 
 export function IconBadge({ icon, warning = false }: { icon: string; warning?: boolean }) {
   const { colors } = useTheme();
-  const styles = createStyles(colors);
+  const styles = getStyles(colors);
 
   return <View style={[styles.iconBadge, warning && { backgroundColor: colors.warningSoft }]}><Ionicons name={icon as any} size={22} color={warning ? colors.warning : colors.primary} /></View>;
 }
 
 export function Empty({ icon, title, body, action, onAction }: { icon: keyof typeof Ionicons.glyphMap; title: string; body: string; action?: string; onAction?: () => void }) {
   const { colors } = useTheme();
-  const styles = createStyles(colors);
+  const styles = getStyles(colors);
 
   return <Card style={{ alignItems: 'center', paddingVertical: 30 }}><Ionicons name={icon} size={42} color={colors.muted} /><Text style={[styles.cardTitle, { marginTop: 10 }]}>{title}</Text><Text style={[styles.muted, { textAlign: 'center', marginVertical: 8 }]}>{body}</Text>{action && onAction ? <Button title={action} onPress={onAction} icon="add" /> : null}</Card>;
 }
@@ -78,4 +78,15 @@ const createStyles = (colors: Palette) => StyleSheet.create({
   separator: { height: 1, backgroundColor: colors.border },
 });
 
-export function useUI() { const { colors } = useTheme(); return createStyles(colors); }
+export function useUI() { const { colors } = useTheme(); return getStyles(colors); }
+
+// Palettes are stable objects; share one stylesheet per palette across all controls.
+const styleCache = new WeakMap<Palette, ReturnType<typeof createStyles>>();
+function getStyles(colors: Palette) {
+  let styles = styleCache.get(colors);
+  if (!styles) {
+    styles = createStyles(colors);
+    styleCache.set(colors, styles);
+  }
+  return styles;
+}

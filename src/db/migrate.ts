@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { makeId } from '@/src/lib/id';
+import { mergeLegacyJournals } from './mergeJournals';
 
 const defaults = [
   ['Cooking', 'restaurant-outline'],
@@ -111,6 +112,15 @@ export async function migrateDb(db: SQLiteDatabase) {
   `);
 
   // Additive migrations preserve existing gear and historical checklists.
+  const journalColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(journals)');
+  for (const column of ['pin_color', 'place_name']) {
+    if (!journalColumns.some(existing => existing.name === column)) {
+      await db.execAsync(`ALTER TABLE journals ADD COLUMN ${column} TEXT NOT NULL DEFAULT '';`);
+    }
+  }
+  if (!journalColumns.some(column => column.name === 'pin_sticker')) {
+    await db.execAsync("ALTER TABLE journals ADD COLUMN pin_sticker TEXT NOT NULL DEFAULT '';");
+  }
   const ownedColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(owned_items)');
   if (!ownedColumns.some(column => column.name === 'parent_item_id')) {
     await db.execAsync('ALTER TABLE owned_items ADD COLUMN parent_item_id TEXT REFERENCES owned_items(id) ON DELETE SET NULL;');
@@ -129,6 +139,16 @@ export async function migrateDb(db: SQLiteDatabase) {
       await db.execAsync(`ALTER TABLE ${table} ADD COLUMN fill_percent INTEGER CHECK (fill_percent IS NULL OR (fill_percent BETWEEN 0 AND 100 AND typeof(fill_percent) = 'integer'));`);
     }
   }
+
+  const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(trips)');
+  for (const [name, definition] of Object.entries({ latitude: 'REAL', longitude: 'REAL', pin_sticker: "TEXT NOT NULL DEFAULT ''", pin_color: "TEXT NOT NULL DEFAULT ''", place_name: "TEXT NOT NULL DEFAULT ''", updated_at: 'TEXT', legacy_journal_id: 'TEXT' })) {
+    if (!columns.some(column => column.name === name)) await db.execAsync(`ALTER TABLE trips ADD COLUMN ${name} ${definition};`);
+  }
+  await db.execAsync(`CREATE TABLE IF NOT EXISTS trip_posts (
+    id TEXT PRIMARY KEY NOT NULL, trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    image_uri TEXT, description TEXT NOT NULL, emoji TEXT NOT NULL, mood TEXT NOT NULL, created_at TEXT NOT NULL
+  ); CREATE INDEX IF NOT EXISTS trip_posts_trip ON trip_posts(trip_id);`);
+  await db.withTransactionAsync(() => mergeLegacyJournals(db));
 
   const row = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM categories');
   if ((row?.count ?? 0) === 0) {

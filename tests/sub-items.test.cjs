@@ -92,6 +92,40 @@ async function setup(t) {
   return { db, categoryId, add };
 }
 
+test('home summary matches trip history without returning inventory or completed trips', async t => {
+  const { db, add } = await setup(t);
+  const empty = await repo.getHomeSummary(db);
+  assert.deepEqual({ ...empty.counts }, { trips: 0, kits: 0, items: 0 });
+  assert.equal(empty.active, null);
+  const item = await add('Bottle', { quantity: 2, fillPercent: 80 });
+  const kit = await repo.saveKit(db, { name: 'Day hike', selections: [{ ownedItemId: item, isEssential: true }] });
+  const old = await repo.createTripFromKit(db, { name: 'Old', kitId: kit, startDate: '2026-01-01' });
+  await repo.completeTrip(db, old);
+  const active = await repo.createTripFromKit(db, { name: 'Current', kitId: kit, startDate: '2026-09-23' });
+  const [packed] = await repo.listTripItems(db, active);
+  await repo.setTripItemPacked(db, packed.id, true);
+  const summary = await repo.getHomeSummary(db);
+  assert.deepEqual({ ...summary.counts }, { trips: 2, kits: 1, items: 1 });
+  const { post_count, cover_uri, ...expected } = (await repo.listTrips(db)).find(trip => trip.status === 'active');
+  assert.deepEqual({ ...summary.active }, expected);
+  await repo.completeTrip(db, active);
+  assert.equal((await repo.getHomeSummary(db)).active, null);
+});
+
+test('indexed descendants preserve order, tolerate cycles and handle deeply nested gear', () => {
+  const items = [
+    { id: 'a', parent_item_id: 'c' },
+    { id: 'b', parent_item_id: 'a' },
+    { id: 'c', parent_item_id: 'b' },
+    { id: 'd', parent_item_id: 'a' },
+  ];
+  assert.deepEqual(tree.descendants(items, 'a').map(item => item.id), ['b', 'c', 'd']);
+  const deep = Array.from({ length: 20000 }, (_, i) => ({ id: String(i), parent_item_id: i ? String(i - 1) : null }));
+  const index = tree.indexChildren(deep);
+  assert.equal(tree.descendants(deep, '0', index).length, deep.length - 1);
+  assert.equal(tree.descendants(deep, 'missing', index).length, 0);
+});
+
 test('migration upgrades populated legacy tables and is repeatable', async t => {
   const db = database(); t.after(() => db.raw.close());
   db.raw.exec(`CREATE TABLE owned_items (id TEXT PRIMARY KEY, name TEXT, description TEXT, category_id TEXT, image_uri TEXT, created_at TEXT);
@@ -291,7 +325,111 @@ test('incomplete or malformed backups cannot erase current data', async t => {
   assert.equal((await repo.getOwnedItem(db, itemId)).name, 'Keep this tent');
 });
 
-test('map theme changes preserve viewport and reuse the draggable draft marker', () => {
+test('pin stickers persist, update, restore from backups and default for older journals', async t => {
+  const { db } = await setup(t);
+  const id = await journalRepo.createJournal(db, { title: 'Blossom camp', latitude: 59, longitude: 18, pinSticker: '🌸' });
+  assert.equal((await journalRepo.getJournal(db, id)).pin_sticker, '🌸');
+  await journalRepo.setJournalPinSticker(db, id, '🌲');
+  await migrateDb(db);
+  assert.equal((await journalRepo.listJournals(db))[0].pin_sticker, '🌲');
+  await assert.rejects(journalRepo.setJournalPinSticker(db, id, '<img src=x>'), /pin sticker/);
+  await assert.rejects(journalRepo.setJournalPinSticker(db, 'missing', '🌸'), /no longer exists/);
+  importUri = await backup.createBackup(db);
+  const original = JSON.parse(files.get(importUri));
+  await journalRepo.setJournalPinSticker(db, id, '');
+  await backup.importBackup(db);
+  assert.equal((await journalRepo.getJournal(db, id)).pin_sticker, '🌲');
+  const bad = structuredClone(original); bad.data.trips[0].pin_sticker = '<script>';
+  files.set(importUri, JSON.stringify(bad));
+  await assert.rejects(backup.importBackup(db), /pin sticker/);
+  assert.equal((await journalRepo.getJournal(db, id)).pin_sticker, '🌲');
+  original.version = 4; delete original.data.trips[0].pin_sticker;
+  files.set(importUri, JSON.stringify(original));
+  await backup.importBackup(db);
+  assert.equal((await journalRepo.getJournal(db, id)).pin_sticker, '');
+});
+
+test('pin colors and custom place names survive edits, migrations and backup restoration', async t => {
+  const { db } = await setup(t);
+  const id = await journalRepo.createJournal(db, { title: 'First trip', latitude: 59, longitude: 18, pinColor: '#E9A6BF', placeName: 'By the lake' });
+  assert.equal((await journalRepo.getJournal(db, id)).pin_color, '#E9A6BF');
+  await journalRepo.updateJournalPlace(db, id, { sticker: '🌸', color: '#8FBED9', placeName: '  Our secret spot  ' });
+  await migrateDb(db);
+  importUri = await backup.createBackup(db);
+  const original = JSON.parse(files.get(importUri));
+  await journalRepo.deleteJournal(db, id);
+  await backup.importBackup(db);
+  const restored = await journalRepo.getJournal(db, id);
+  assert.equal(restored.place_name, 'Our secret spot');
+  assert.equal(restored.pin_color, '#8FBED9');
+  assert.equal(restored.latitude, 59);
+  await assert.rejects(journalRepo.updateJournalPlace(db, id, { sticker: '', color: 'bad', placeName: 'No' }), /pin color/);
+  assert.equal((await journalRepo.getJournal(db, id)).place_name, 'Our secret spot');
+  original.version = 5;
+  delete original.data.trips[0].pin_color;
+  delete original.data.trips[0].place_name;
+  files.set(importUri, JSON.stringify(original));
+  await backup.importBackup(db);
+  assert.equal((await journalRepo.getJournal(db, id)).place_name, '');
+  assert.equal((await journalRepo.getJournal(db, id)).pin_color, '');
+});
+
+test('legacy journals become complete trips once, preserving posts, pins and existing packing history', async t => {
+  const { db, add } = await setup(t);
+  const item = await add('Tent');
+  const kit = await repo.saveKit(db, { name: 'Camping', selections: [{ ownedItemId: item, isEssential: true }] });
+  const packing = await repo.createTripFromKit(db, { name: 'Lake', kitId: kit, startDate: '2026-09-01' });
+  await repo.saveJournal(db, packing, 'Original notes', 4);
+  await db.runAsync("INSERT INTO journals (id,title,latitude,longitude,created_at,updated_at,pin_sticker,pin_color,place_name) VALUES ('legacy','Lake',59,18,'2026-09-01','2026-09-02','🌸','#E9A6BF','Lakeside')");
+  await db.runAsync("INSERT INTO journal_posts (id,journal_id,description,emoji,mood,created_at) VALUES ('legacy-post','legacy','Sunset','🌸','Peaceful','2026-09-02')");
+  await migrateDb(db); await migrateDb(db);
+  assert.equal((await repo.listTrips(db)).length, 2);
+  assert.equal((await repo.getTrip(db, packing)).journal_text, 'Original notes');
+  assert.equal((await repo.getTrip(db, 'legacy')).place_name, 'Lakeside');
+  assert.equal((await journalRepo.listJournalPosts(db, 'legacy'))[0].mood, 'Peaceful');
+  assert.equal((await db.getAllAsync('SELECT * FROM journals')).length, 0);
+  await repo.createTripFromKit(db, { name: 'Ignored', kitId: kit, startDate: '2026-09-01', existingTripId: 'legacy' });
+  assert.equal((await repo.listTrips(db)).length, 2);
+  assert.equal((await repo.listTripItems(db, 'legacy')).length, 1);
+  assert.equal((await journalRepo.listJournalPosts(db, 'legacy')).length, 1);
+  await assert.rejects(repo.createTripFromKit(db, { name: 'Ignored', kitId: kit, startDate: '2026-09-01', existingTripId: 'legacy' }), /already has/);
+  importUri = await backup.createBackup(db);
+  await repo.deleteTrip(db, 'legacy');
+  assert.equal((await journalRepo.listJournalPosts(db, 'legacy')).length, 0);
+  await backup.importBackup(db);
+  assert.equal((await repo.listTripItems(db, 'legacy')).length, 1);
+  assert.equal((await journalRepo.listJournalPosts(db, 'legacy')).length, 1);
+});
+
+test('version 6 backups promote journals and restore attachments into the unified trip', async t => {
+  const { db } = await setup(t);
+  importUri = await backup.createBackup(db);
+  const legacy = JSON.parse(files.get(importUri));
+  legacy.version = 6; delete legacy.data.trip_posts;
+  legacy.data.journals = [{ id: 'old-journal', title: 'First trip', latitude: 59, longitude: 18, created_at: '2026-09-01', updated_at: '2026-09-02', pin_sticker: '🌸', pin_color: '', place_name: 'By the lake' }];
+  legacy.data.journal_posts = [{ id: 'old-post', journal_id: 'old-journal', image_uri: 'old.jpg', description: 'Sunset', emoji: '🌸', mood: 'Happy', created_at: '2026-09-02' }];
+  legacy.attachments = [{ uri: 'old.jpg', extension: 'jpg', base64: Buffer.from('image bytes').toString('base64') }];
+  files.set(importUri, JSON.stringify(legacy));
+  await backup.importBackup(db);
+  assert.equal((await repo.listTrips(db)).length, 1);
+  const [post] = await journalRepo.listJournalPosts(db, 'old-journal');
+  assert.equal(files.get(post.image_uri), 'image bytes');
+  assert.equal((await repo.getTrip(db, 'old-journal')).latitude, 59);
+  await migrateDb(db);
+  assert.equal((await repo.listTrips(db)).length, 1);
+});
+
+test('a trip without a kit or pin supports posts and later location and checklist additions', async t => {
+  const { db } = await setup(t);
+  const id = await journalRepo.createPlainTrip(db, 'Weekend', '2026-09-23');
+  await journalRepo.addJournalPost(db, { journalId: id, imageUri: null, description: 'Arrived!', emoji: '🌸', mood: 'Happy' });
+  assert.equal((await repo.getTrip(db, id)).latitude, null);
+  await journalRepo.setTripLocation(db, id, 59, 18);
+  assert.equal((await repo.getTrip(db, id)).latitude, 59);
+  assert.equal((await repo.listTrips(db))[0].post_count, 1);
+});
+
+test('map theme and sticker changes preserve viewport and reuse the draggable draft marker', () => {
   const vm = require('node:vm');
   const { themes } = load('src/lib/theme.ts');
   const { makeJournalMapHtml } = load('src/lib/journalMapHtml.ts');
@@ -302,7 +440,7 @@ test('map theme changes preserve viewport and reuse the draggable draft marker',
   const layer = { addTo() { return this; }, on() { return this; }, clearLayers() {} };
   const L = {
     map: () => map, tileLayer: () => layer, layerGroup: () => layer, divIcon: value => value,
-    marker(point, options) { const marker = { point, options, addTo() { return this; }, on() {}, setLatLng(next) { this.point = next; } }; markers.push(marker); return marker; },
+    marker(point, options) { const marker = { point, options, addTo() { return this; }, on() {}, setLatLng(next) { this.point = next; }, setIcon(icon) { this.options.icon = icon; } }; markers.push(marker); return marker; },
   };
   const window = { ReactNativeWebView: { postMessage: data => messages.push(JSON.parse(data)) } };
   window.L = L;
@@ -311,7 +449,16 @@ test('map theme changes preserve viewport and reuse the draggable draft marker',
   window.syncMap({ journals, draft: { latitude: 60, longitude: 19 }, palette: themes.spring });
   const draft = markers.find(marker => marker.options.draggable);
   const viewportChanges = positions.length;
+  journals[0].pin_sticker = '🌸';
+  journals[0].pin_color = '#E9A6BF';
+  window.syncMap({ journals, draft: { latitude: 60, longitude: 19 }, draftSticker: '🌲', draftColor: '#8FBED9', palette: themes.ocean });
+  assert.ok(draft.options.icon.html.includes('background:#8FBED9'));
+  assert.ok(markers.at(-1).options.icon.html.includes('background:#E9A6BF'));
+  assert.ok(draft.options.icon.html.includes('🌲'));
+  assert.ok(markers.at(-1).options.icon.html.includes('🌸'));
+  journals[0].pin_sticker = '<img src=x onerror=alert(1)>';
   window.syncMap({ journals, draft: { latitude: 60, longitude: 19 }, palette: themes.ocean });
+  assert.ok(!markers.at(-1).options.icon.html.includes('<img'));
   assert.equal(positions.length, viewportChanges);
   assert.equal(markers.filter(marker => marker.options.draggable).length, 1);
   assert.equal(draft.point[0], 60);
