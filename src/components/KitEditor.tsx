@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Pressable, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect } from 'expo-router';
@@ -19,13 +19,51 @@ export function KitEditor({id}:{id?:string}){
   const ui = useUI();
 
  const db=useSQLiteContext();const[name,setName]=useState('');const[description,setDescription]=useState('');const[imageUri,setImageUri]=useState<string|null>(null);const[items,setItems]=useState<(OwnedItem|KitItemRow)[]>([]);const[selection,setSelection]=useState<Selection>({});const[open,setOpen]=useState<Record<string,boolean>>({});
- useEffect(()=>{(async()=>{if(id){const kit=await getKit(db,id);if(kit){setName(kit.name);setDescription(kit.description||'');setImageUri(kit.image_uri)}const rows=await getKitSelections(db,id);setItems(rows);const s:Selection={};rows.forEach(r=>s[r.id]={selected:!!r.selected,essential:!!r.is_essential});setSelection(s);}else{const rows=await listOwnedItems(db);setItems(rows);const s:Selection={};rows.forEach(r=>s[r.id]={selected:false,essential:false});setSelection(s);}})()},[db,id]);
- useFocusEffect(useCallback(()=>{listOwnedItems(db).then(setItems)},[db]));
+ const initialized = useRef<string | null>(null);
+ const savingRef = useRef(false);
+ const [loading,setLoading]=useState(true);
+ const [saving,setSaving]=useState(false);
+ const [loadError,setLoadError]=useState('');
+ const [retry,setRetry]=useState(0);
+ useFocusEffect(useCallback(()=>{
+   let active=true;
+   const key=id ?? 'new';
+   const initial=initialized.current!==key;
+   setLoading(true);setLoadError('');
+   (async()=>{
+     const rows=initial && id ? await getKitSelections(db,id) : await listOwnedItems(db);
+     const kit=initial && id ? await getKit(db,id) : null;
+     if(!active)return;
+     if(initial && id && !kit)throw new Error('This kit no longer exists.');
+     if(initial){
+       if(kit){setName(kit.name);setDescription(kit.description||'');setImageUri(kit.image_uri)}
+       const next:Selection={};
+       rows.forEach(row=>{const saved=row as KitItemRow;next[row.id]={selected:!!saved.selected,essential:!!saved.is_essential}});
+       setSelection(next);initialized.current=key;
+     }else{
+       setSelection(previous=>Object.fromEntries(rows.map(row=>[row.id,previous[row.id]??{selected:false,essential:false}])));
+     }
+     setItems(rows);setLoading(false);
+   })().catch(error=>{if(active){setLoading(false);setLoadError(error instanceof Error?error.message:'Please try again.')}});
+   return()=>{active=false};
+ },[db,id,retry]));
  const grouped=useMemo(()=>Object.entries(roots(items).reduce<Record<string,(OwnedItem|KitItemRow)[]>>((a,i)=>{(a[i.category_name||'Other']||=[]).push(i);return a},{})),[items]);
  const pick=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:.8});if(!r.canceled)setImageUri(persistPhoto(r.assets[0].uri,'kit'))};
- const save=async()=>{if(!name.trim())return Alert.alert('Name required');const selections=(Object.entries(selection) as [string,{selected:boolean;essential:boolean}][]).filter(([,v])=>v.selected).map(([ownedItemId,v])=>({ownedItemId,isEssential:v.essential}));await saveKit(db,{id,name,description,imageUri,selections});router.back()};
+ const save=async()=>{
+   if(loading||savingRef.current)return;
+   if(!name.trim())return Alert.alert('Name required');
+   savingRef.current=true;setSaving(true);
+   try{
+     const available=new Set(items.map(item=>item.id));
+     const selections=Object.entries(selection).filter(([key,value])=>available.has(key)&&value.selected).map(([ownedItemId,value])=>({ownedItemId,isEssential:value.essential}));
+     await saveKit(db,{id,name,description,imageUri,selections});router.back();
+   }catch(error){Alert.alert('Could not save kit',error instanceof Error?error.message:'Please try again.')}
+   finally{savingRef.current=false;setSaving(false)}
+ };
  const remove=()=>Alert.alert('Delete kit?','Existing trips will keep their old snapshot.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{if(id){await deleteKit(db,id);router.back()}}}]);
  const duplicate=async()=>{if(id){await duplicateKit(db,id);router.back()}};
+ if(loadError)return <Screen><Text style={ui.muted}>{loadError}</Text><Button title="Try again" onPress={()=>setRetry(value=>value+1)}/></Screen>;
+ if(loading)return <Screen><Text style={ui.muted}>Loading kit?</Text></Screen>;
  return <Screen>
    <Pressable onPress={pick}><Card style={{alignItems:'center'}}>{imageUri?<Image source={{uri:imageUri}} style={{width:'100%',height:150,borderRadius:10}}/>:<><Ionicons name="image-outline" size={38} color={colors.primary}/><Text style={[ui.cardTitle,{marginTop:8}]}>Add optional kit image</Text></>}</Card></Pressable>
    <Field label="Kit name" value={name} onChangeText={setName} placeholder="Winter camping"/><Field label="Description (optional)" value={description} onChangeText={setDescription} multiline placeholder="Cold weather setup..."/>
@@ -49,6 +87,6 @@ export function KitEditor({id}:{id?:string}){
        }}/>:null}
      </Card>;
    })}
-   <Button title={id?'Save kit':'Create kit'} icon="save-outline" onPress={save}/>{id?<><Button title="Duplicate kit" variant="secondary" icon="copy-outline" onPress={duplicate}/><Button title="Delete kit" variant="danger" icon="trash-outline" onPress={remove}/></>:null}
+   <Button disabled={loading||saving} title={saving?'Saving?':id?'Save kit':'Create kit'} icon="save-outline" onPress={save}/>{id?<><Button title="Duplicate kit" variant="secondary" icon="copy-outline" onPress={duplicate}/><Button title="Delete kit" variant="danger" icon="trash-outline" onPress={remove}/></>:null}
  </Screen>
 }

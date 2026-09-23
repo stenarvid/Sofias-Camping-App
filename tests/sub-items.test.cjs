@@ -268,3 +268,53 @@ test('journals reject invalid pins, blank titles, empty posts and orphan posts',
   await assert.rejects(journalRepo.addJournalPost(db, { journalId, imageUri: null, description: 'Hello', emoji: '😊', mood: 'a'.repeat(161) }), /under 160/);
   assert.equal((await journalRepo.listJournalPosts(db, journalId)).length, 0);
 });
+
+test('incomplete or malformed backups cannot erase current data', async t => {
+  const { db, add } = await setup(t);
+  const itemId = await add('Keep this tent');
+  const journalId = await journalRepo.createJournal(db, { title: 'Keep this journal', latitude: 0, longitude: 0 });
+  importUri = await backup.createBackup(db);
+  const original = JSON.parse(files.get(importUri));
+  const missingTable = structuredClone(original); delete missingTable.data.kits;
+  const missingJournals = structuredClone(original); delete missingJournals.data.journals;
+  const nullRow = structuredClone(original); nullRow.data.owned_items = [null];
+  const badAttachments = structuredClone(original); badAttachments.attachments = {};
+  for (const value of [null, { app: 'CampMate', version: 4, data: {} }, missingTable, missingJournals, nullRow, badAttachments]) {
+    files.set(importUri, JSON.stringify(value));
+    await assert.rejects(backup.importBackup(db));
+    assert.equal((await repo.getOwnedItem(db, itemId)).name, 'Keep this tent');
+    assert.equal((await journalRepo.getJournal(db, journalId)).title, 'Keep this journal');
+  }
+  const old = structuredClone(original); old.version = 3; delete old.data.journals; delete old.data.journal_posts;
+  files.set(importUri, JSON.stringify(old));
+  await backup.importBackup(db);
+  assert.equal((await repo.getOwnedItem(db, itemId)).name, 'Keep this tent');
+});
+
+test('map theme changes preserve viewport and reuse the draggable draft marker', () => {
+  const vm = require('node:vm');
+  const { themes } = load('src/lib/theme.ts');
+  const { makeJournalMapHtml } = load('src/lib/journalMapHtml.ts');
+  const html = makeJournalMapHtml(themes.spring);
+  const script = html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+  const positions = [], markers = [], css = {}, messages = [];
+  const map = { setView(point) { positions.push(point); return this; }, on() {}, getCenter() {} };
+  const layer = { addTo() { return this; }, on() { return this; }, clearLayers() {} };
+  const L = {
+    map: () => map, tileLayer: () => layer, layerGroup: () => layer, divIcon: value => value,
+    marker(point, options) { const marker = { point, options, addTo() { return this; }, on() {}, setLatLng(next) { this.point = next; } }; markers.push(marker); return marker; },
+  };
+  const window = { ReactNativeWebView: { postMessage: data => messages.push(JSON.parse(data)) } };
+  window.L = L;
+  vm.runInNewContext(script, { window, L, document: { documentElement: { style: { setProperty: (key, value) => { css[key] = value; } } } } });
+  const journals = [{ id: 'j1', title: '<b>Literal title</b>', latitude: 59, longitude: 18 }];
+  window.syncMap({ journals, draft: { latitude: 60, longitude: 19 }, palette: themes.spring });
+  const draft = markers.find(marker => marker.options.draggable);
+  const viewportChanges = positions.length;
+  window.syncMap({ journals, draft: { latitude: 60, longitude: 19 }, palette: themes.ocean });
+  assert.equal(positions.length, viewportChanges);
+  assert.equal(markers.filter(marker => marker.options.draggable).length, 1);
+  assert.equal(draft.point[0], 60);
+  assert.equal(css['--pin'], themes.ocean.primary);
+  assert.equal(messages[0].type, 'ready');
+});

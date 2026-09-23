@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Pressable, Share, Text, View } from 'react-native';
 import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -19,13 +19,23 @@ export default function TripScreen(){
   const ui = useUI();
 
  const{id}=useLocalSearchParams<{id:string}>();const db=useSQLiteContext();const[trip,setTrip]=useState<Trip|null>(null);const[items,setItems]=useState<TripItem[]>([]);const[photos,setPhotos]=useState<TripPhoto[]>([]);const[open,setOpen]=useState<Record<string,boolean>>({});const[filter,setFilter]=useState<Filter>('all');const[journal,setJournal]=useState('');const[rating,setRating]=useState<number|null>(null);
- const load=useCallback(async()=>{if(!id)return;const[t,i,p]=await Promise.all([getTrip(db,id),listTripItems(db,id),listTripPhotos(db,id)]);setTrip(t);setItems(i);setPhotos(p);setJournal(t?.journal_text||'');setRating(t?.rating??null)},[db,id]);useFocusEffect(useCallback(()=>{load()},[load]));
+ const journalLoadedFor = useRef<string | null>(null);
+ const packingBusy = useRef(false);
+ const [packingSaving, setPackingSaving] = useState(false);
+ const load=useCallback(async()=>{if(!id)return;const[t,i,p]=await Promise.all([getTrip(db,id),listTripItems(db,id),listTripPhotos(db,id)]);setTrip(t);setItems(i);setPhotos(p);if(journalLoadedFor.current !== id){setJournal(t?.journal_text||'');setRating(t?.rating??null);journalLoadedFor.current=id}},[db,id]);useFocusEffect(useCallback(()=>{load()},[load]));
  const matches=(i:TripItem)=>filter==='all'||(filter==='unpacked'&&!i.is_packed)||(filter==='essential'&&!!i.is_essential);
  const filtered=roots(items).filter(item=>matches(item)||descendants(items,item.id).some(matches));
  const grouped=useMemo(()=>Object.entries(filtered.reduce<Record<string,TripItem[]>>((a,i)=>{(a[i.category_name]||=[]).push(i);return a},{})),[filtered]);
  const packed=items.filter(i=>i.is_packed).length;const essentialMissing=items.filter(i=>i.is_essential&&!i.is_packed).length;
- const toggle=async(item:TripItem)=>{await setTripItemPacked(db,item.id,!item.is_packed);setItems(prev=>prev.map(x=>x.id===item.id?{...x,is_packed:x.is_packed?0:1}:x))};
- const reset=()=>Alert.alert('Reset packing list?','Everything on this trip becomes unchecked.',[{text:'Cancel',style:'cancel'},{text:'Reset',onPress:async()=>{await resetTripChecklist(db,id);load()}}]);
+ const toggle=async(item:TripItem)=>{
+   if(packingBusy.current)return;
+   packingBusy.current=true;setPackingSaving(true);
+   const packed=!item.is_packed;
+   try{await setTripItemPacked(db,item.id,packed);setItems(prev=>prev.map(x=>x.id===item.id?{...x,is_packed:packed?1:0}:x))}
+   catch{Alert.alert('Could not update checklist','Please try again.')}
+   finally{packingBusy.current=false;setPackingSaving(false)}
+ };
+ const reset=()=>Alert.alert('Reset packing list?','Everything on this trip becomes unchecked.',[{text:'Cancel',style:'cancel'},{text:'Reset',onPress:async()=>{if(packingBusy.current)return;packingBusy.current=true;setPackingSaving(true);try{await resetTripChecklist(db,id);setItems(prev=>prev.map(item=>({...item,is_packed:0})))}catch{Alert.alert('Could not reset checklist','Please try again.')}finally{packingBusy.current=false;setPackingSaving(false)}}}]);
  const addPhoto=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:.8});if(!r.canceled){const uri=persistPhoto(r.assets[0].uri,'journal');await addTripPhoto(db,id,uri);load()}};
  const save=async()=>{await saveJournal(db,id,journal,rating);Alert.alert('Saved','Journal updated.')};
  const finish=()=>Alert.alert('Finish this trip?',essentialMissing?`You still have ${essentialMissing} essential item${essentialMissing===1?'':'s'} unchecked.`:'Your journal and checklist will stay in your trip history.',[{text:'Cancel',style:'cancel'},{text:'Finish',onPress:async()=>{await saveJournal(db,id,journal,rating);await completeTrip(db,id);load()}}]);
@@ -34,7 +44,7 @@ export default function TripScreen(){
  if(!trip)return <Screen><Text style={ui.muted}>Loading trip…</Text></Screen>;
  return <Screen>
   <View><Text style={{fontSize:27,fontWeight:'800',color:colors.text}}>{trip.name}</Text><Text style={ui.muted}>{trip.start_date} · {trip.kit_name}</Text></View>
-  <Card><View style={ui.row}><View style={{flex:1}}><Text style={ui.cardTitle}>{packed}/{items.length} packed</Text><Text style={[ui.muted,{color:essentialMissing?colors.warning:colors.muted}]}>{essentialMissing?`⚠️ ${essentialMissing} essential missing`:'All essentials packed ✓'}</Text></View><Pressable onPress={reset}><Ionicons name="refresh-outline" size={24} color={colors.primary}/></Pressable></View></Card>
+  <Card><View style={ui.row}><View style={{flex:1}}><Text style={ui.cardTitle}>{packed}/{items.length} packed</Text><Text style={[ui.muted,{color:essentialMissing?colors.warning:colors.muted}]}>{essentialMissing?`⚠️ ${essentialMissing} essential missing`:'All essentials packed ✓'}</Text></View><Pressable disabled={packingSaving} onPress={reset}><Ionicons name="refresh-outline" size={24} color={colors.primary}/></Pressable></View></Card>
   <View style={{flexDirection:'row',gap:8}}>{(['all','unpacked','essential'] as Filter[]).map(f=><Pressable key={f} onPress={()=>setFilter(f)} style={{paddingHorizontal:13,paddingVertical:9,borderRadius:20,backgroundColor:filter===f?colors.primary:colors.card,borderWidth:1,borderColor:filter===f?colors.primary:colors.border}}><Text style={{fontWeight:'700',color:filter===f?colors.white:colors.text,textTransform:'capitalize'}}>{f}</Text></Pressable>)}</View>
   <View style={{gap:8}}><View style={ui.row}><Text style={[ui.cardTitle,{flex:1}]}>Quick Pack</Text><Text style={ui.muted}>{items.length ? Math.round(packed/items.length*100) : 0}% ready</Text></View><View accessibilityRole="progressbar" accessibilityValue={{min:0,max:items.length,now:packed}} style={{height:7,borderRadius:4,backgroundColor:colors.primarySoft,overflow:'hidden'}}><View style={{height:'100%',width:`${items.length ? packed/items.length*100 : 0}%`,backgroundColor:colors.primary,borderRadius:4}}/></View></View>
   {grouped.map(([category,rows])=>{
@@ -43,7 +53,7 @@ export default function TripScreen(){
     const done=allRows.filter(i=>i.is_packed).length;const warn=allRows.some(i=>i.is_essential&&!i.is_packed);
     return <Card key={key} style={{padding:0,overflow:'hidden'}}>
       <Pressable onPress={()=>setOpen(o=>({...o,[key]:!isOpen}))} style={{padding:14}} accessibilityRole="button" accessibilityState={{expanded:isOpen}}><View style={ui.row}><IconBadge icon={rows[0].category_icon} warning={warn}/><View style={{flex:1}}><Text style={ui.cardTitle}>{category}</Text><Text style={ui.muted}>{done}/{allRows.length} packed</Text></View>{warn?<Ionicons name="warning" size={22} color={colors.warning}/>:done===allRows.length?<Ionicons name="checkmark-circle" size={22} color={colors.success}/>:null}<Ionicons name={isOpen?'chevron-up':'chevron-down'} size={20} color={colors.muted}/></View></Pressable>
-      {isOpen?<ItemTree key={filter} items={items} roots={rows} matches={filter==='all'?undefined:matches} summary={children=>children.filter(item=>item.is_packed).length+'/'+children.length+' sub-items packed'} renderItem={item=><Pressable accessibilityRole="checkbox" accessibilityLabel={item.name} accessibilityState={{checked:!!item.is_packed}} onPress={()=>toggle(item)} style={{minHeight:44,justifyContent:'center'}}><View style={ui.row}><Ionicons name={item.is_packed?'checkbox':'square-outline'} size={26} color={item.is_packed?colors.primary:colors.muted}/><Text style={[ui.cardTitle,{flex:1,textDecorationLine:item.is_packed?'line-through':'none',opacity:item.is_packed?.65:1}]}>{item.name}</Text>{item.is_essential&&!item.is_packed?<Ionicons name="warning" size={21} color={colors.warning}/>:null}</View></Pressable>}/>:null}
+      {isOpen?<ItemTree key={filter} items={items} roots={rows} matches={filter==='all'?undefined:matches} summary={children=>children.filter(item=>item.is_packed).length+'/'+children.length+' sub-items packed'} renderItem={item=><Pressable accessibilityRole="checkbox" accessibilityLabel={item.name} accessibilityState={{checked:!!item.is_packed,disabled:packingSaving}} disabled={packingSaving} onPress={()=>toggle(item)} style={{minHeight:44,justifyContent:'center'}}><View style={ui.row}><Ionicons name={item.is_packed?'checkbox':'square-outline'} size={26} color={item.is_packed?colors.primary:colors.muted}/><Text style={[ui.cardTitle,{flex:1,textDecorationLine:item.is_packed?'line-through':'none',opacity:item.is_packed?.65:1}]}>{item.name}</Text>{item.is_essential&&!item.is_packed?<Ionicons name="warning" size={21} color={colors.warning}/>:null}</View></Pressable>}/>:null}
     </Card>;
   })}
   <Text style={[ui.cardTitle,{marginTop:8}]}>Trip Journal</Text>

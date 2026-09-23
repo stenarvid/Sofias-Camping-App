@@ -1,0 +1,82 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+
+// Run the actual screen callbacks with controlled asynchronous storage and hooks.
+// Native rendering is stubbed; these tests cover state/data races, not appearance.
+function screenHarness() {
+  const slots = []; let cursor = 0; let focus; let alertButtons;
+  let storedPacked = 0; let writes = 0; let finishWrite;
+  const item = () => ({ id: 'part', trip_id: 'trip', name: 'Water', parent_item_id: null, category_name: 'Water', category_icon: 'water-outline', is_packed: storedPacked, is_essential: 0 });
+  const hooks = {
+    useState(initial) { const index = cursor++; if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial; return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }]; },
+    useRef(initial) { const index = cursor++; if (!(index in slots)) slots[index] = { current: initial }; return slots[index]; },
+    useCallback: callback => callback,
+    useMemo: callback => callback(),
+  };
+  const jsx = (type, props) => ({ type, props });
+  const repository = {
+    getTrip: async () => ({ id: 'trip', name: 'Weekend', status: 'active', start_date: '2026-09-23', journal_text: 'Saved text', rating: 2 }),
+    listTripItems: async () => [item()], listTripPhotos: async () => [],
+    addTripPhoto: async () => {}, resetTripChecklist: async () => { storedPacked = 0; },
+    setTripItemPacked: async (_, id, packed) => { writes++; await new Promise(resolve => { finishWrite = resolve; }); storedPacked = packed ? 1 : 0; },
+  };
+  const mocks = {
+    react: hooks,
+    'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
+    'react-native': { Text: 'Text', View: 'View', Pressable: 'Pressable', Image: 'Image', Alert: { alert: (_, __, buttons) => { alertButtons = buttons; } }, Share: {} },
+    'expo-router': { useLocalSearchParams: () => ({ id: 'trip' }), useFocusEffect: callback => { focus = callback; }, router: {} },
+    'expo-sqlite': { useSQLiteContext: () => ({}) },
+    'expo-image-picker': { launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: 'photo.jpg' }] }) },
+    '@expo/vector-icons/Ionicons': { default: 'Icon', __esModule: true },
+    '@/src/components/ui': { Button: 'Button', Card: 'Card', Field: 'Field', IconBadge: 'IconBadge', Screen: 'Screen', useUI: () => ({}) },
+    '@/src/db/repository': repository,
+    '@/src/lib/photos': { persistPhoto: uri => uri },
+    '@/src/components/ThemeProvider': { useTheme: () => ({ colors: {} }) },
+    '@/src/lib/itemTree': { roots: items => items, descendants: () => [] },
+    '@/src/components/ItemTree': { ItemTree: 'ItemTree' },
+  };
+  const filename = path.resolve(__dirname, '../app/trips/[id].tsx');
+  const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', code)(name => { if (!(name in mocks)) throw new Error(name); return mocks[name]; }, module, module.exports);
+  let tree;
+  const render = () => { cursor = 0; tree = module.exports.default(); return tree; };
+  const find = predicate => {
+    const visit = node => {
+      if (Array.isArray(node)) return node.map(visit).find(Boolean);
+      if (!node || typeof node !== 'object') return null;
+      if (predicate(node)) return node;
+      return visit(node.props?.children);
+    };
+    return visit(tree);
+  };
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  return { render, find, flush, focus: () => focus(), buttons: () => alertButtons, writes: () => writes, stored: () => storedPacked, finish: () => finishWrite() };
+}
+
+test('adding a photo and resetting packing preserve unsaved trip notes', async () => {
+  const h = screenHarness(); h.render(); h.focus(); await h.flush(); h.render();
+  h.find(node => node.type === 'Field' && node.props.label === 'Notes').props.onChangeText('Unsaved memory');
+  h.render();
+  await h.find(node => node.type === 'Button' && node.props.title === 'Add journal photo').props.onPress();
+  await h.flush(); h.render();
+  assert.equal(h.find(node => node.type === 'Field').props.value, 'Unsaved memory');
+  const reset = h.find(node => node.type === 'Pressable' && node.props.children?.props?.name === 'refresh-outline');
+  reset.props.onPress(); await h.buttons().find(button => button.text === 'Reset').onPress(); h.render();
+  assert.equal(h.find(node => node.type === 'Field').props.value, 'Unsaved memory');
+});
+
+test('rapid repeated packing taps produce one write and match the saved checkbox state', async () => {
+  const h = screenHarness(); h.render(); h.focus(); await h.flush(); h.render();
+  const rows = h.find(node => node.type === 'ItemTree');
+  const checkbox = rows.props.renderItem(rows.props.items[0]);
+  const first = checkbox.props.onPress(); const second = checkbox.props.onPress();
+  assert.equal(h.writes(), 1);
+  h.finish(); await Promise.all([first, second]); h.render();
+  const updated = h.find(node => node.type === 'ItemTree');
+  assert.equal(updated.props.items[0].is_packed, h.stored());
+  assert.equal(h.stored(), 1);
+});

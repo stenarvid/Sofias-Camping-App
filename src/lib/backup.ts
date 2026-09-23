@@ -48,7 +48,17 @@ export async function importBackup(db: SQLiteDatabase) {
   if (result.canceled) return false;
   const file = new File(result.assets[0].uri);
   const backup = JSON.parse(await file.text()) as Backup;
-  if (backup.app !== 'CampMate' || ![1, 2, 3, VERSION].includes(backup.version) || !backup.data) throw new Error('This is not a supported CampMate backup.');
+  if (!backup || backup.app !== 'CampMate' || ![1, 2, 3, VERSION].includes(backup.version) || !backup.data || typeof backup.data !== 'object' || Array.isArray(backup.data)) throw new Error('This is not a supported CampMate backup.');
+  // Missing tables are not empty tables: reject truncated exports before any deletion.
+  for (const table of tables) {
+    const rows = backup.data[table];
+    const optionalLegacyTable = backup.version < 4 && (table === 'journals' || table === 'journal_posts');
+    if (rows === undefined && optionalLegacyTable) continue;
+    if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
+      throw new Error(`The backup is incomplete or damaged (${table}). Your current data has not been replaced.`);
+    }
+  }
+  if (backup.attachments !== undefined && !Array.isArray(backup.attachments)) throw new Error('The backup attachments are damaged.');
   for (const journal of backup.data.journals || []) validateJournal(journal.title, journal.latitude, journal.longitude);
   for (const table of ['owned_items', 'trip_items']) {
     for (const item of backup.data[table] || []) validatePackingDetails(item.quantity ?? 1, item.fill_percent ?? null);

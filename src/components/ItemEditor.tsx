@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Image, Pressable, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Button, Card, Field, IconBadge, Screen, useUI } from './ui';
@@ -25,6 +25,8 @@ export function ItemEditor({ id }: { id?: string }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [loaded,setLoaded] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [quantity, setQuantity] = useState('1');
   const [fillPercent, setFillPercent] = useState('');
@@ -36,25 +38,36 @@ export function ItemEditor({ id }: { id?: string }) {
     setChildIds(all.filter(item => item.parent_item_id === id).map(item => item.id));
     setParentId(all.find(item => item.id === id)?.parent_item_id ?? null);
     if (id) { const item = await getOwnedItem(db,id); if(item){setName(item.name);setDescription(item.description||'');setCategoryId(item.category_id);setImageUri(item.image_uri);setQuantity(String(item.quantity));setFillPercent(item.fill_percent === null ? '' : String(item.fill_percent));} }
-  })(); }, [db,id]);
+    setLoaded(true);
+  })().catch(error=>Alert.alert('Could not load item',error instanceof Error?error.message:'Please reopen this item to try again.')); }, [db,id]);
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    listCategories(db).then(cats => {
+      if (!active) return;
+      setCategories(cats);
+      setCategoryId(current => cats.some(category => category.id === current) ? current : cats[0]?.id ?? '');
+    }).catch(() => { if (active) Alert.alert('Could not load categories', 'Please reopen the item to try again.'); });
+    return () => { active = false; };
+  }, [db]));
 
   const pickImage=async()=>{ const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:.8}); if(!r.canceled) setImageUri(persistPhoto(r.assets[0].uri,'gear')); };
   const save=async()=>{
-    if(saving) return;
+    if(savingRef.current || !loaded) return;
     if(!name.trim()) return Alert.alert('Name required','Give the item a name.');
     if(!categoryId) return Alert.alert('Category required','Create or select a category.');
     const amount = Number(quantity);
     const fill = fillPercent.trim() === '' ? null : Number(fillPercent);
     try { validatePackingDetails(amount, fill); }
     catch(error) { return Alert.alert('Check packing details', error instanceof Error ? error.message : 'Check the quantity and fill level.'); }
-    setSaving(true);
+    savingRef.current = true; setSaving(true);
     try { await saveOwnedItem(db,{id,name,description,categoryId,imageUri,parentId,childIds,quantity:amount,fillPercent:fill,newChildren:[...newChildren,...(childName.trim()?[childName.trim()]:[])]}); router.back(); }
     catch(error) { Alert.alert('Could not save item', error instanceof Error ? error.message : 'Please try again.'); }
-    finally { setSaving(false); }
+    finally { savingRef.current = false; setSaving(false); }
   };
   const remove=()=>Alert.alert('Remove item?','It will disappear from kits. Its sub-items will stay in Owned Items, and saved trips will stay unchanged.',[{text:'Cancel',style:'cancel'},{text:'Remove',style:'destructive',onPress:async()=>{if(id){await deleteOwnedItem(db,id);router.back();}}}]);
   const attach = (item: OwnedItem) => {
-    const add = () => setChildIds(previous => [...previous, item.id]);
+    const add = () => setChildIds(previous => previous.includes(item.id) ? previous : [...previous, item.id]);
     if (item.parent_item_id && item.parent_item_id !== id) {
       Alert.alert('Move sub-item?', `${item.name} currently belongs to ${items.find(parent => parent.id === item.parent_item_id)?.name || 'another item'}. Move it here when you save?`, [{ text: 'Cancel', style: 'cancel' }, { text: 'Move', onPress: add }]);
     } else add();
@@ -95,7 +108,7 @@ export function ItemEditor({ id }: { id?: string }) {
       <Text style={ui.muted}>Changes apply when you save. Detaching a part keeps it in Owned Items.</Text>
     </Card>
     <View style={{gap:8}}><Text style={ui.label}>Category</Text><Pressable accessibilityRole="button" accessibilityState={{expanded:categoryOpen}} onPress={()=>setCategoryOpen(!categoryOpen)}><Card><View style={ui.row}><IconBadge icon={categories.find(c=>c.id===categoryId)?.icon || 'cube-outline'}/><Text style={[ui.label,{flex:1}]}>{categories.find(c=>c.id===categoryId)?.name || 'Choose category'}</Text><Ionicons name={categoryOpen?'chevron-up':'chevron-down'} size={18} color={colors.muted}/></View></Card></Pressable>{categoryOpen ? categories.map(c=><Pressable key={c.id} onPress={()=>{setCategoryId(c.id);setCategoryOpen(false)}}><Card style={{borderColor:categoryId===c.id?colors.primary:colors.border}}><View style={ui.row}><IconBadge icon={c.icon}/><Text style={[ui.cardTitle,{flex:1}]}>{c.name}</Text>{categoryId===c.id?<Ionicons name="checkmark-circle" size={24} color={colors.primary}/>:null}</View></Card></Pressable>) : null}<Button title="Manage categories" variant="secondary" icon="pricetags-outline" onPress={()=>router.push('/categories')}/></View>
-    <Button title={saving?'Saving…':id?'Save changes':'Add owned item'} disabled={saving} icon="save-outline" onPress={save}/>
+    <Button title={saving?'Saving…':id?'Save changes':'Add owned item'} disabled={saving || !loaded} icon="save-outline" onPress={save}/>
     {id?<Button title="Remove item" variant="danger" icon="trash-outline" onPress={remove}/>:null}
   </Screen>;
 }
