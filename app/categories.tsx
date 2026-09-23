@@ -2,13 +2,16 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Button, Card, Field, IconBadge, Screen, ui } from '@/src/components/ui';
+import { Button, Card, Field, IconBadge, Screen, useUI } from '@/src/components/ui';
 import { CATEGORY_ICONS } from '@/src/lib/icons';
-import { colors } from '@/src/lib/theme';
+import { useTheme } from '@/src/components/ThemeProvider';
 import { deleteCategory, listCategories, saveCategory } from '@/src/db/repository';
 import type { Category } from '@/src/types/models';
 
 export default function CategoriesScreen(){
+  const { colors } = useTheme();
+  const ui = useUI();
+
   const db=useSQLiteContext(); const [categories,setCategories]=useState<Category[]>([]); const [name,setName]=useState(''); const [icon,setIcon]=useState<string>(CATEGORY_ICONS[0]); const [editingId,setEditingId]=useState<string|undefined>();
   const reload=()=>listCategories(db).then(setCategories); useEffect(()=>{reload();},[db]);
   const reset=()=>{setName('');setIcon(CATEGORY_ICONS[0]);setEditingId(undefined);};

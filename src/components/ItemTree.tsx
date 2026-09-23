@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { colors } from '@/src/lib/theme';
+import { useTheme } from '@/src/components/ThemeProvider';
 import { descendants } from '@/src/lib/itemTree';
-import { ui } from './ui';
+import { useUI } from './ui';
 import { PackingDetails } from './PackingDetails';
 
 type Item = { id: string; name: string; parent_item_id: string | null; quantity: number; fill_percent: number | null };
@@ -15,6 +15,9 @@ export function ItemTree<T extends Item>({ items, roots, renderItem, matches, su
   matches?: (item: T) => boolean;
   summary?: (children: T[]) => string;
 }) {
+  const { colors } = useTheme();
+  const ui = useUI();
+
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const render = (item: T, depth: number, ancestors: Set<string>): ReactNode => {
     if (ancestors.has(item.id)) return null;

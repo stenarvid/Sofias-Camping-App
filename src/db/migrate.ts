@@ -19,6 +19,7 @@ export async function migrateDb(db: SQLiteDatabase) {
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS app_preferences (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
 
     CREATE TABLE IF NOT EXISTS journals (
       id TEXT PRIMARY KEY NOT NULL,

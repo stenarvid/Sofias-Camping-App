@@ -1,16 +1,17 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import type { Palette } from '@/src/lib/theme';
+﻿import { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { Journal } from '@/src/types/models';
-import { colors } from '@/src/lib/theme';
-import { Button, ui } from './ui';
+import { useTheme } from '@/src/components/ThemeProvider';
+import { Button, useUI } from './ui';
 
 type Coordinate = { latitude: number; longitude: number };
 type Props = { journals: Journal[]; draft: Coordinate | null; onPlace: (coordinate: Coordinate) => void; onOpen: (id: string) => void };
 
-const html = `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+const makeHtml = (colors: Palette) => `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<style>html,body,#map{height:100%;margin:0;background:#fff8ee} .pin{width:25px;height:25px;background:#984968;border:3px solid white;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 2px 6px #0004}.draft{background:#d49a28}.leaflet-control-attribution{font-size:10px}</style>
+<style>html,body,#map{height:100%;margin:0;background:${colors.bg}} .pin{width:25px;height:25px;background:${colors.primary};border:3px solid white;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 2px 6px #0004}.draft{background:${colors.warning}}.leaflet-control-attribution{font-size:10px}</style>
 </head><body><div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
@@ -44,6 +45,11 @@ const html = `<!DOCTYPE html><html><head><meta name="viewport" content="width=de
 </script></body></html>`;
 
 export default function JournalMap({ journals, draft, onPlace, onOpen }: Props) {
+  const { colors } = useTheme();
+  const ui = useUI();
+  const styles = createStyles(colors);
+
+  const source = useMemo(() => ({ html: makeHtml(colors), baseUrl: 'https://campmate.local/' }), [colors]);
   const web = useRef<WebView>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
@@ -55,7 +61,7 @@ export default function JournalMap({ journals, draft, onPlace, onOpen }: Props) 
   }, [journals, draft, ready]);
   return <View style={{ gap: 8 }}>
     <View style={styles.container}>
-      <WebView ref={web} key={attempt} source={{ html, baseUrl: 'https://campmate.local/' }} originWhitelist={['*']} javaScriptEnabled scrollEnabled={false} nestedScrollEnabled
+      <WebView ref={web} key={attempt} source={source} originWhitelist={['*']} javaScriptEnabled scrollEnabled={false} nestedScrollEnabled
         userAgent="CampMate/1.0 (camping journal; ReactNativeWebView)"
         onShouldStartLoadWithRequest={request => {
           if (request.url === 'about:blank' || request.url.startsWith('https://campmate.local/')) return true;
@@ -80,6 +86,6 @@ export default function JournalMap({ journals, draft, onPlace, onOpen }: Props) 
   </View>;
 }
 
-const styles = StyleSheet.create({
-  container: { height: 300, borderRadius: 24, overflow: 'hidden', borderWidth: 1, borderColor: colors.border },
+const createStyles = (colors: Palette) => StyleSheet.create({
+  container: { height: 260, borderRadius: 14, overflow: 'hidden', borderWidth: 1, borderColor: colors.border },
 });

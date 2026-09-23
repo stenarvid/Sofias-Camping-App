@@ -4,15 +4,18 @@ import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Button, Card, Field, IconBadge, Screen, ui } from './ui';
+import { Button, Card, Field, IconBadge, Screen, useUI } from './ui';
 import { getOwnedItem, listCategories, listOwnedItems, saveOwnedItem, deleteOwnedItem } from '@/src/db/repository';
 import type { Category, OwnedItem } from '@/src/types/models';
 import { descendants } from '@/src/lib/itemTree';
 import { persistPhoto } from '@/src/lib/photos';
-import { colors } from '@/src/lib/theme';
+import { useTheme } from '@/src/components/ThemeProvider';
 import { validatePackingDetails } from '@/src/lib/packing';
 
 export function ItemEditor({ id }: { id?: string }) {
+  const { colors } = useTheme();
+  const ui = useUI();
+
   const db = useSQLiteContext();
   const [items, setItems] = useState<OwnedItem[]>([]);
   const [parentId, setParentId] = useState<string | null>(null);
@@ -22,6 +25,7 @@ export function ItemEditor({ id }: { id?: string }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(false);
   const [quantity, setQuantity] = useState('1');
   const [fillPercent, setFillPercent] = useState('');
   const [name,setName]=useState(''); const [description,setDescription]=useState(''); const [categoryId,setCategoryId]=useState(''); const [imageUri,setImageUri]=useState<string|null>(null); const [categories,setCategories]=useState<Category[]>([]);
@@ -58,7 +62,7 @@ export function ItemEditor({ id }: { id?: string }) {
   const candidates = items.filter(item => item.id !== id && !childIds.includes(item.id) && !descendants(items, item.id).some(child => child.id === id) && item.name.toLowerCase().includes(search.toLowerCase()));
 
   return <Screen>
-    <Pressable onPress={pickImage}><Card style={{alignItems:'center'}}>{imageUri ? <Image source={{uri:imageUri}} style={{width:'100%',height:180,borderRadius:14}}/> : <><Ionicons name="camera-outline" size={38} color={colors.primary}/><Text style={[ui.cardTitle,{marginTop:8}]}>Add optional photo</Text></>}</Card></Pressable>
+    <Pressable onPress={pickImage}><Card style={{alignItems:'center'}}>{imageUri ? <Image source={{uri:imageUri}} style={{width:'100%',height:140,borderRadius:10}}/> : <><Ionicons name="camera-outline" size={38} color={colors.primary}/><Text style={[ui.cardTitle,{marginTop:8}]}>Add optional photo</Text></>}</Card></Pressable>
     <Field label="Item name" value={name} onChangeText={setName} placeholder="Titanium cookpot" />
     <Field label="Description (optional)" value={description} onChangeText={setDescription} placeholder="750 ml pot..." multiline />
     <Card style={{ gap: 12 }}>
@@ -90,7 +94,7 @@ export function ItemEditor({ id }: { id?: string }) {
       </View> : null}
       <Text style={ui.muted}>Changes apply when you save. Detaching a part keeps it in Owned Items.</Text>
     </Card>
-    <View style={{gap:8}}><Text style={ui.label}>Category</Text>{categories.map(c=><Pressable key={c.id} onPress={()=>setCategoryId(c.id)}><Card style={{borderColor:categoryId===c.id?colors.primary:colors.border}}><View style={ui.row}><IconBadge icon={c.icon}/><Text style={[ui.cardTitle,{flex:1}]}>{c.name}</Text>{categoryId===c.id?<Ionicons name="checkmark-circle" size={24} color={colors.primary}/>:null}</View></Card></Pressable>)}<Button title="Manage categories" variant="secondary" icon="pricetags-outline" onPress={()=>router.push('/categories')}/></View>
+    <View style={{gap:8}}><Text style={ui.label}>Category</Text><Pressable accessibilityRole="button" accessibilityState={{expanded:categoryOpen}} onPress={()=>setCategoryOpen(!categoryOpen)}><Card><View style={ui.row}><IconBadge icon={categories.find(c=>c.id===categoryId)?.icon || 'cube-outline'}/><Text style={[ui.label,{flex:1}]}>{categories.find(c=>c.id===categoryId)?.name || 'Choose category'}</Text><Ionicons name={categoryOpen?'chevron-up':'chevron-down'} size={18} color={colors.muted}/></View></Card></Pressable>{categoryOpen ? categories.map(c=><Pressable key={c.id} onPress={()=>{setCategoryId(c.id);setCategoryOpen(false)}}><Card style={{borderColor:categoryId===c.id?colors.primary:colors.border}}><View style={ui.row}><IconBadge icon={c.icon}/><Text style={[ui.cardTitle,{flex:1}]}>{c.name}</Text>{categoryId===c.id?<Ionicons name="checkmark-circle" size={24} color={colors.primary}/>:null}</View></Card></Pressable>) : null}<Button title="Manage categories" variant="secondary" icon="pricetags-outline" onPress={()=>router.push('/categories')}/></View>
     <Button title={saving?'Saving…':id?'Save changes':'Add owned item'} disabled={saving} icon="save-outline" onPress={save}/>
     {id?<Button title="Remove item" variant="danger" icon="trash-outline" onPress={remove}/>:null}
   </Screen>;

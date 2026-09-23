@@ -4,15 +4,18 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import * as ImagePicker from 'expo-image-picker';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Button, Card, Empty, Field, Screen, Title, ui } from '@/src/components/ui';
+import { Button, Card, Empty, Field, Screen, Title, useUI } from '@/src/components/ui';
 import { addJournalPost, deleteJournal, deleteJournalPost, getJournal, listJournalPosts } from '@/src/db/journals';
 import type { Journal, JournalPost } from '@/src/types/models';
 import { persistPhoto } from '@/src/lib/photos';
-import { colors } from '@/src/lib/theme';
+import { useTheme } from '@/src/components/ThemeProvider';
 
 const emojis = ['🏕️', '😊', '🥰', '🤩', '😌', '🥶', '😴', '🌧️', '🔥', '🌅'];
 
 export default function JournalDetailScreen() {
+  const { colors } = useTheme();
+  const ui = useUI();
+
   const { id } = useLocalSearchParams<{ id: string }>();
   const db = useSQLiteContext();
   const [journal, setJournal] = useState<Journal | null>(null);
@@ -69,7 +72,7 @@ export default function JournalDetailScreen() {
     <Card style={{ backgroundColor: colors.yellow, borderColor: colors.yellowBorder }}><View style={ui.row}><Ionicons name="location-outline" size={24} color={colors.yellowInk}/><View style={{ flex: 1 }}><Text style={ui.cardTitle}>A little spot to remember</Text><Text style={ui.muted}>{journal.latitude.toFixed(4)}, {journal.longitude.toFixed(4)}</Text></View></View></Card>
     {!composing ? <Button title="Add a post" icon="add-circle-outline" onPress={() => setComposing(true)} /> : <Card style={{ gap: 14 }}>
       <Text style={ui.cardTitle}>A moment from today</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={imageUri ? 'Change post photo' : 'Add post photo'} disabled={saving} onPress={pickPhoto} style={{ minHeight: 150, borderRadius: 16, backgroundColor: colors.yellow, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={imageUri ? 'Change post photo' : 'Add post photo'} disabled={saving} onPress={pickPhoto} style={{ minHeight: 150, borderRadius: 10, backgroundColor: colors.yellow, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
         {imageUri ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: 220 }} resizeMode="cover"/> : <View style={{ alignItems: 'center', gap: 8, padding: 20 }}><Ionicons name="camera-outline" size={36} color={colors.primary}/><Text style={ui.label}>Add a photo</Text><Text style={ui.muted}>A view, a campfire, a little memory</Text></View>}
       </Pressable>
       {imageUri ? <Button title="Remove photo" variant="secondary" disabled={saving} onPress={() => setImageUri(null)}/> : null}

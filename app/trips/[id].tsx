@@ -4,17 +4,20 @@ import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import * as ImagePicker from 'expo-image-picker';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Button, Card, Field, IconBadge, Screen, ui } from '@/src/components/ui';
+import { Button, Card, Field, IconBadge, Screen, useUI } from '@/src/components/ui';
 import { addTripPhoto, completeTrip, deleteTrip, deleteTripPhoto, getTrip, listTripItems, listTripPhotos, resetTripChecklist, saveJournal, setTripItemPacked } from '@/src/db/repository';
 import type { Trip, TripItem, TripPhoto } from '@/src/types/models';
 import { persistPhoto } from '@/src/lib/photos';
-import { colors } from '@/src/lib/theme';
+import { useTheme } from '@/src/components/ThemeProvider';
 import { descendants, roots } from '@/src/lib/itemTree';
 import { ItemTree } from '@/src/components/ItemTree';
 
 type Filter='all'|'unpacked'|'essential';
 
 export default function TripScreen(){
+  const { colors } = useTheme();
+  const ui = useUI();
+
  const{id}=useLocalSearchParams<{id:string}>();const db=useSQLiteContext();const[trip,setTrip]=useState<Trip|null>(null);const[items,setItems]=useState<TripItem[]>([]);const[photos,setPhotos]=useState<TripPhoto[]>([]);const[open,setOpen]=useState<Record<string,boolean>>({});const[filter,setFilter]=useState<Filter>('all');const[journal,setJournal]=useState('');const[rating,setRating]=useState<number|null>(null);
  const load=useCallback(async()=>{if(!id)return;const[t,i,p]=await Promise.all([getTrip(db,id),listTripItems(db,id),listTripPhotos(db,id)]);setTrip(t);setItems(i);setPhotos(p);setJournal(t?.journal_text||'');setRating(t?.rating??null)},[db,id]);useFocusEffect(useCallback(()=>{load()},[load]));
  const matches=(i:TripItem)=>filter==='all'||(filter==='unpacked'&&!i.is_packed)||(filter==='essential'&&!!i.is_essential);
@@ -33,7 +36,7 @@ export default function TripScreen(){
   <View><Text style={{fontSize:27,fontWeight:'800',color:colors.text}}>{trip.name}</Text><Text style={ui.muted}>{trip.start_date} · {trip.kit_name}</Text></View>
   <Card><View style={ui.row}><View style={{flex:1}}><Text style={ui.cardTitle}>{packed}/{items.length} packed</Text><Text style={[ui.muted,{color:essentialMissing?colors.warning:colors.muted}]}>{essentialMissing?`⚠️ ${essentialMissing} essential missing`:'All essentials packed ✓'}</Text></View><Pressable onPress={reset}><Ionicons name="refresh-outline" size={24} color={colors.primary}/></Pressable></View></Card>
   <View style={{flexDirection:'row',gap:8}}>{(['all','unpacked','essential'] as Filter[]).map(f=><Pressable key={f} onPress={()=>setFilter(f)} style={{paddingHorizontal:13,paddingVertical:9,borderRadius:20,backgroundColor:filter===f?colors.primary:colors.card,borderWidth:1,borderColor:filter===f?colors.primary:colors.border}}><Text style={{fontWeight:'700',color:filter===f?colors.white:colors.text,textTransform:'capitalize'}}>{f}</Text></Pressable>)}</View>
-  <Text style={ui.cardTitle}>Quick Pack</Text>
+  <View style={{gap:8}}><View style={ui.row}><Text style={[ui.cardTitle,{flex:1}]}>Quick Pack</Text><Text style={ui.muted}>{items.length ? Math.round(packed/items.length*100) : 0}% ready</Text></View><View accessibilityRole="progressbar" accessibilityValue={{min:0,max:items.length,now:packed}} style={{height:7,borderRadius:4,backgroundColor:colors.primarySoft,overflow:'hidden'}}><View style={{height:'100%',width:`${items.length ? packed/items.length*100 : 0}%`,backgroundColor:colors.primary,borderRadius:4}}/></View></View>
   {grouped.map(([category,rows])=>{
     const key=rows[0].category_id||category;const isOpen=open[key]??true;
     const allRows=rows.flatMap(item=>[item,...descendants(items,item.id)]);

@@ -44,6 +44,16 @@ const { migrateDb } = load('src/db/migrate.ts');
 const tree = load('src/lib/itemTree.ts');
 const backup = load('src/lib/backup.ts');
 const journalRepo = load('src/db/journals.ts');
+const { seasonForDate, seasonalPalettes } = load('src/lib/theme.ts');
+
+test('seasonal colors cover every local-calendar month and season boundary', () => {
+  const expected = ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'];
+  expected.forEach((season, month) => {
+    assert.equal(seasonForDate(new Date(2026, month, 1)), season);
+    assert.equal(seasonForDate(new Date(2026, month + 1, 0, 23, 59)), season);
+    for (const value of Object.values(seasonalPalettes[season])) assert.match(value, /^#[0-9a-f]{6}$/i);
+  });
+});
 function database() {
   const raw = new DatabaseSync(':memory:');
   return {

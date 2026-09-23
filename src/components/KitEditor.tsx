@@ -4,17 +4,20 @@ import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Button, Card, Empty, Field, IconBadge, Screen, ui } from './ui';
+import { Button, Card, Empty, Field, IconBadge, Screen, useUI } from './ui';
 import { deleteKit, duplicateKit, getKit, getKitSelections, listOwnedItems, saveKit } from '@/src/db/repository';
 import type { KitItemRow, OwnedItem } from '@/src/types/models';
 import { persistPhoto } from '@/src/lib/photos';
-import { colors } from '@/src/lib/theme';
+import { useTheme } from '@/src/components/ThemeProvider';
 import { descendants, roots } from '@/src/lib/itemTree';
 import { ItemTree } from './ItemTree';
 
 type Selection = Record<string,{selected:boolean;essential:boolean}>;
 
 export function KitEditor({id}:{id?:string}){
+  const { colors } = useTheme();
+  const ui = useUI();
+
  const db=useSQLiteContext();const[name,setName]=useState('');const[description,setDescription]=useState('');const[imageUri,setImageUri]=useState<string|null>(null);const[items,setItems]=useState<(OwnedItem|KitItemRow)[]>([]);const[selection,setSelection]=useState<Selection>({});const[open,setOpen]=useState<Record<string,boolean>>({});
  useEffect(()=>{(async()=>{if(id){const kit=await getKit(db,id);if(kit){setName(kit.name);setDescription(kit.description||'');setImageUri(kit.image_uri)}const rows=await getKitSelections(db,id);setItems(rows);const s:Selection={};rows.forEach(r=>s[r.id]={selected:!!r.selected,essential:!!r.is_essential});setSelection(s);}else{const rows=await listOwnedItems(db);setItems(rows);const s:Selection={};rows.forEach(r=>s[r.id]={selected:false,essential:false});setSelection(s);}})()},[db,id]);
  useFocusEffect(useCallback(()=>{listOwnedItems(db).then(setItems)},[db]));
@@ -24,7 +27,7 @@ export function KitEditor({id}:{id?:string}){
  const remove=()=>Alert.alert('Delete kit?','Existing trips will keep their old snapshot.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{if(id){await deleteKit(db,id);router.back()}}}]);
  const duplicate=async()=>{if(id){await duplicateKit(db,id);router.back()}};
  return <Screen>
-   <Pressable onPress={pick}><Card style={{alignItems:'center'}}>{imageUri?<Image source={{uri:imageUri}} style={{width:'100%',height:180,borderRadius:14}}/>:<><Ionicons name="image-outline" size={38} color={colors.primary}/><Text style={[ui.cardTitle,{marginTop:8}]}>Add optional kit image</Text></>}</Card></Pressable>
+   <Pressable onPress={pick}><Card style={{alignItems:'center'}}>{imageUri?<Image source={{uri:imageUri}} style={{width:'100%',height:150,borderRadius:10}}/>:<><Ionicons name="image-outline" size={38} color={colors.primary}/><Text style={[ui.cardTitle,{marginTop:8}]}>Add optional kit image</Text></>}</Card></Pressable>
    <Field label="Kit name" value={name} onChangeText={setName} placeholder="Winter camping"/><Field label="Description (optional)" value={description} onChangeText={setDescription} multiline placeholder="Cold weather setup..."/>
    <View style={ui.row}><Text style={[ui.cardTitle,{flex:1}]}>Choose owned gear</Text><Pressable onPress={()=>router.push('/items/new')}><Text style={{color:colors.primary,fontWeight:'800'}}>+ Add item</Text></Pressable></View>
    <Text style={ui.muted}>Selecting an item includes all its sub-items. Expand it to see the parts, or select a part on its own.</Text>

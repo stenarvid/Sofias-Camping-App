@@ -2,11 +2,13 @@ import { Stack } from 'expo-router';
 import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { migrateDb } from '@/src/db/migrate';
-import { colors } from '@/src/lib/theme';
+import { ThemeProvider, useTheme } from '@/src/components/ThemeProvider';
 
-export default function RootLayout() {
+function ThemedNavigation() {
+  const { colors } = useTheme();
+
   return (
-    <SQLiteProvider databaseName="campmate.db" onInit={migrateDb}>
+    <>
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerStyle: { backgroundColor: colors.bg }, headerTintColor: colors.text, headerShadowVisible: false, contentStyle: { backgroundColor: colors.bg } }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -19,6 +21,10 @@ export default function RootLayout() {
         <Stack.Screen name="categories" options={{ title: 'Categories' }} />
         <Stack.Screen name="journals/[id]" options={{ title: 'Journal' }} />
       </Stack>
-    </SQLiteProvider>
+    </>
   );
+}
+
+export default function RootLayout() {
+  return <SQLiteProvider databaseName="campmate.db" onInit={migrateDb}><ThemeProvider><ThemedNavigation/></ThemeProvider></SQLiteProvider>;
 }

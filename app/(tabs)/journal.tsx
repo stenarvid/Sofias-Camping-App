@@ -3,13 +3,16 @@ import { Alert, Image, Pressable, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Button, Card, Empty, Field, Screen, Title, ui } from '@/src/components/ui';
+import { Button, Card, Empty, Field, Screen, Title, useUI } from '@/src/components/ui';
 import JournalMap from '@/src/components/JournalMap';
 import { createJournal, listJournals } from '@/src/db/journals';
 import type { Journal } from '@/src/types/models';
-import { colors } from '@/src/lib/theme';
+import { useTheme } from '@/src/components/ThemeProvider';
 
 export default function JournalScreen() {
+  const { colors } = useTheme();
+  const ui = useUI();
+
   const db = useSQLiteContext();
   const [journals, setJournals] = useState<Journal[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -49,7 +52,7 @@ export default function JournalScreen() {
     <View style={[ui.row, { marginTop: 8 }]}><Text style={[ui.cardTitle, { flex: 1 }]}>Your journals</Text><Text style={ui.muted}>{journals.length} {journals.length === 1 ? 'place' : 'places'}</Text></View>
     {loaded && !journals.length ? <Empty icon="map-outline" title="Where does your story begin?" body="Drop a pin above and give your first journal a name. Add photos and little updates as you go." /> : journals.map(journal => <Pressable key={journal.id} accessibilityRole="button" accessibilityLabel={`Open ${journal.title}`} onPress={() => router.push(`/journals/${journal.id}`)} style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
       <Card><View style={ui.row}>
-        {journal.cover_uri ? <Image source={{ uri: journal.cover_uri }} style={{ width: 68, height: 68, borderRadius: 16 }} /> : <View style={{ width: 68, height: 68, borderRadius: 16, backgroundColor: colors.yellow, alignItems: 'center', justifyContent: 'center' }}><Text style={{ fontSize: 30 }}>🏕️</Text></View>}
+        {journal.cover_uri ? <Image source={{ uri: journal.cover_uri }} style={{ width: 68, height: 68, borderRadius: 10 }} /> : <View style={{ width: 68, height: 68, borderRadius: 10, backgroundColor: colors.yellow, alignItems: 'center', justifyContent: 'center' }}><Text style={{ fontSize: 30 }}>🏕️</Text></View>}
         <View style={{ flex: 1, gap: 4 }}><Text style={ui.cardTitle}>{journal.title}</Text><Text style={ui.muted}>{journal.post_count ?? 0} {journal.post_count === 1 ? 'post' : 'posts'} · {new Date(journal.updated_at).toLocaleDateString()}</Text></View>
         <Ionicons name="chevron-forward" size={20} color={colors.primary} />
       </View></Card>

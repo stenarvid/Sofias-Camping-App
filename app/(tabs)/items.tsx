@@ -3,14 +3,17 @@ import { Image, Pressable, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Button, Card, Empty, IconBadge, Screen, Title, ui } from '@/src/components/ui';
+import { Button, Card, Empty, IconBadge, Screen, Title, useUI } from '@/src/components/ui';
 import { listOwnedItems } from '@/src/db/repository';
 import type { OwnedItem } from '@/src/types/models';
-import { colors } from '@/src/lib/theme';
+import { useTheme } from '@/src/components/ThemeProvider';
 import { roots } from '@/src/lib/itemTree';
 import { ItemTree } from '@/src/components/ItemTree';
 
 export default function ItemsScreen() {
+  const { colors } = useTheme();
+  const ui = useUI();
+
   const db = useSQLiteContext();
   const [items, setItems] = useState<OwnedItem[]>([]);
   useFocusEffect(useCallback(() => { listOwnedItems(db).then(setItems); }, [db]));

@@ -1,75 +1,80 @@
+import type { Palette } from '@/src/lib/theme';
 ﻿import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect, type Href } from 'expo-router';
-import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Button, Card, Screen, Title, ui } from '@/src/components/ui';
-import { listTrips } from '@/src/db/repository';
+import { useSQLiteContext } from 'expo-sqlite';
+import { Button, Card, Screen, useUI } from '@/src/components/ui';
+import { CampLandscape } from '@/src/components/CampLandscape';
+import { listTrips, listKits, listOwnedItems } from '@/src/db/repository';
 import type { Trip } from '@/src/types/models';
-import { colors } from '@/src/lib/theme';
+import { useTheme } from '@/src/components/ThemeProvider';
 
 export default function HomeScreen() {
+  const { colors } = useTheme();
+  const ui = useUI();
+  const styles = createStyles(colors);
+
   const db = useSQLiteContext();
   const [trips, setTrips] = useState<Trip[]>([]);
-  useFocusEffect(useCallback(() => { listTrips(db).then(setTrips); }, [db]));
-  const active = trips.find(t => t.status === 'active');
+  const [counts, setCounts] = useState({ kits: 0, items: 0 });
+  useFocusEffect(useCallback(() => {
+    Promise.all([listTrips(db), listKits(db), listOwnedItems(db)]).then(([trips, kits, items]) => {
+      setTrips(trips); setCounts({ kits: kits.length, items: items.length });
+    });
+  }, [db]));
+  const active = trips.find(trip => trip.status === 'active');
   const packingRoute: Href = active ? `/trips/${active.id}` : '/trips/new';
-  const shortcuts: { title: string; description: string; icon: keyof typeof Ionicons.glyphMap; href: Href; yellow: boolean }[] = [
-    { title: 'Owned Items', description: 'Add the camping gear you actually own and sort it into categories.', icon: 'cube-outline', href: '/(tabs)/items', yellow: false },
-    { title: 'Kits', description: 'Select gear for each kit and decide what is essential in that specific kit.', icon: 'bag-outline', href: '/(tabs)/kits', yellow: true },
-    { title: 'Quick Pack', description: 'Every trip starts unchecked. Categories collapse into tidy dropdowns.', icon: 'checkbox-outline', href: packingRoute, yellow: true },
-    { title: 'Journal', description: 'Pin your favourite places and collect photos, little moments and moods.', icon: 'images-outline', href: '/(tabs)/journal', yellow: false },
+  const shortcuts: { title: string; description: string; icon: keyof typeof Ionicons.glyphMap; href: Href }[] = [
+    { title: 'Owned Items', description: 'Add the camping gear you actually own and sort it into categories.', icon: 'cube-outline', href: '/(tabs)/items' },
+    { title: 'Kits', description: 'Select gear for each kit and decide what is essential in that specific kit.', icon: 'bag-outline', href: '/(tabs)/kits' },
+    { title: 'Quick Pack', description: 'Every trip starts unchecked. Categories collapse into tidy dropdowns.', icon: 'checkbox-outline', href: packingRoute },
+    { title: 'Journal', description: 'Pin your favourite places and collect photos, little moments and moods.', icon: 'images-outline', href: '/(tabs)/journal' },
   ];
-
   return <Screen>
-    <Title subtitle="Pack smarter, remember the trip.">CampMate 🏕️</Title>
-    {active ? <Pressable accessibilityRole="button" accessibilityLabel={`Continue packing for ${active.name}`} onPress={() => router.push(packingRoute)} style={({ pressed }) => pressed && styles.pressed}>
-      <Card style={styles.tripCard}>
-        <View style={ui.row}>
-          <View style={styles.tripIcon}><Ionicons name="trail-sign-outline" size={27} color={colors.yellowInk} /></View>
-          <View style={styles.copy}><Text style={styles.eyebrow}>YOUR NEXT ADVENTURE</Text><Text style={ui.cardTitle}>Continue {active.name}</Text><Text style={ui.muted}>{active.packed_count ?? 0}/{active.total_count ?? 0} packed · {active.kit_name}</Text></View>
-          <Ionicons name="chevron-forward" size={22} color={colors.yellowInk} />
-        </View>
-      </Card>
-    </Pressable> : <Card style={styles.tripCard}>
-      <View style={ui.row}>
-        <View style={styles.tripIcon}><Ionicons name="sunny-outline" size={26} color={colors.yellowInk} /></View>
-        <View style={styles.copy}><Text style={styles.eyebrow}>A LITTLE ADVENTURE AWAITS</Text><Text style={ui.cardTitle}>No active trip</Text></View>
-      </View>
-      <Text style={[ui.muted, styles.tripDescription]}>Pick one of your kits and start a fresh packing checklist.</Text>
-      <Button title="Start a trip" icon="add-circle-outline" onPress={() => router.push('/trips/new')} />
-    </Card>}
-
-    <View style={styles.sectionHeading}><Text style={ui.cardTitle}>Your camping corner</Text><Text style={ui.muted}>Tap to explore</Text></View>
-    <View style={styles.shortcuts}>
-      {shortcuts.map(shortcut => <Pressable
-        key={shortcut.title}
-        accessibilityRole="button"
-        accessibilityLabel={shortcut.title}
-        accessibilityHint={shortcut.title === 'Quick Pack' ? (active ? 'Opens your active packing checklist' : 'Opens the new trip form') : `Opens ${shortcut.title}`}
-        onPress={() => router.push(shortcut.href)}
-        style={({ pressed }) => [styles.shortcut, shortcut.yellow && styles.yellowCard, pressed && styles.pressed]}
-      >
-        <View style={[styles.icon, shortcut.yellow && styles.yellowIcon]}><Ionicons name={shortcut.icon} size={24} color={shortcut.yellow ? colors.yellowInk : colors.primary} /></View>
-        <View style={styles.copy}><Text style={ui.cardTitle}>{shortcut.title}</Text><Text style={[ui.muted, styles.description]}>{shortcut.description}</Text></View>
-        <Ionicons name="chevron-forward" size={18} color={shortcut.yellow ? colors.yellowInk : colors.primary} />
-      </Pressable>)}
+    <View style={styles.brand}><Ionicons name="bonfire-outline" size={24} color={colors.primary}/><Text style={styles.brandName}>CampMate</Text><Text style={styles.brandNote}>PACK · EXPLORE · REMEMBER</Text></View>
+    <View style={styles.hero}>
+      <CampLandscape/>
+      <View style={styles.heroCopy}><Text style={styles.hello}>Hello, camper.</Text><Text style={styles.heroSubtitle}>Ready for your next adventure?</Text></View>
+      <Text style={styles.heroCaption}>Good gear. Great trips.</Text>
     </View>
+    <Card style={{ gap: 8 }}>
+      <Button title="Create kit" icon="add" onPress={() => router.push('/kits/new')}/>
+      <Button title={active ? 'Continue packing' : 'Start a trip'} icon="trail-sign-outline" variant="secondary" onPress={() => router.push(packingRoute)}/>
+      <Button title="View journal" icon="book-outline" variant="secondary" onPress={() => router.push('/(tabs)/journal')}/>
+    </Card>
+    {active ? <Pressable accessibilityRole="button" onPress={() => router.push(packingRoute)}><View style={styles.active}><Ionicons name="trail-sign-outline" size={20} color={colors.primary}/><View style={{ flex: 1 }}><Text style={ui.label}>{active.name}</Text><Text style={ui.muted}>{active.packed_count ?? 0}/{active.total_count ?? 0} packed · {active.kit_name}</Text></View><Ionicons name="chevron-forward" size={18} color={colors.primary}/></View></Pressable> : null}
+    <Card>
+      <Text style={[ui.cardTitle, { marginBottom: 12 }]}>Quick stats</Text>
+      <View style={styles.stats}>
+        {[{ label: 'Trips', count: trips.length, href: '/(tabs)/trips' }, { label: 'Kits', count: counts.kits, href: '/(tabs)/kits' }, { label: 'Items', count: counts.items, href: '/(tabs)/items' }].map(stat => <Pressable key={stat.label} accessibilityRole="button" accessibilityLabel={`${stat.count} ${stat.label}`} onPress={() => router.push(stat.href as Href)} style={styles.stat}><Text style={styles.statValue}>{stat.count}</Text><Text style={ui.muted}>{stat.label}</Text></Pressable>)}
+      </View>
+    </Card>
+    <Text style={[ui.cardTitle, { marginTop: 6 }]}>Your camping companion</Text>
+    <Card style={{ padding: 0, overflow: 'hidden' }}>
+      {shortcuts.map((shortcut, index) => <Pressable key={shortcut.title} accessibilityRole="button" onPress={() => router.push(shortcut.href)} style={({ pressed }) => [styles.shortcut, index > 0 && { borderTopWidth: 1, borderTopColor: colors.border }, pressed && { backgroundColor: colors.primarySoft }]}>
+        <Ionicons name={shortcut.icon} size={23} color={colors.primary}/>
+        <View style={{ flex: 1, gap: 3 }}><Text style={ui.cardTitle}>{shortcut.title}</Text><Text style={ui.muted}>{shortcut.description}</Text></View>
+        <Ionicons name="chevron-forward" size={17} color={colors.muted}/>
+      </Pressable>)}
+    </Card>
+    <Text style={styles.quote}>A little more wilderness, a little less hurry.</Text>
   </Screen>;
 }
 
-const styles = StyleSheet.create({
-  tripCard: { backgroundColor: colors.yellow, borderColor: colors.yellowBorder, borderRadius: 24, padding: 18 },
-  tripIcon: { width: 46, height: 46, borderRadius: 16, backgroundColor: '#FFF8DF', alignItems: 'center', justifyContent: 'center' },
-  eyebrow: { color: colors.yellowInk, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 5 },
-  tripDescription: { marginVertical: 12 },
-  sectionHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 4, marginTop: 8 },
-  shortcuts: { gap: 12 },
-  shortcut: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
-  yellowCard: { backgroundColor: '#FFF5D6', borderColor: colors.yellowBorder },
-  icon: { width: 44, height: 48, borderRadius: 16, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  yellowIcon: { backgroundColor: '#F9E5A6' },
-  copy: { flex: 1 },
-  description: { marginTop: 4 },
-  pressed: { opacity: 0.72, transform: [{ scale: 0.99 }] },
+const createStyles = (colors: Palette) => StyleSheet.create({
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap', marginBottom: 2 },
+  brandName: { fontSize: 20, fontWeight: '800', color: colors.text, letterSpacing: -0.6 },
+  brandNote: { fontSize: 8, letterSpacing: 1, color: colors.muted, marginLeft: 'auto' },
+  hero: { height: 205, borderRadius: 14, overflow: 'hidden' },
+  heroCopy: { padding: 20 },
+  hello: { fontSize: 28, fontWeight: '800', color: colors.text, letterSpacing: -0.8 },
+  heroSubtitle: { fontSize: 13, color: colors.text, marginTop: 4 },
+  heroCaption: { position: 'absolute', bottom: 17, left: 20, color: colors.white, fontStyle: 'italic', fontSize: 14 },
+  active: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 10, backgroundColor: colors.primarySoft },
+  stats: { flexDirection: 'row', gap: 10 },
+  stat: { flex: 1, backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.border, borderRadius: 9, padding: 12, gap: 2 },
+  statValue: { fontSize: 23, fontWeight: '700', color: colors.text },
+  shortcut: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  quote: { textAlign: 'center', color: colors.muted, fontStyle: 'italic', fontSize: 12, marginVertical: 8 },
 });
