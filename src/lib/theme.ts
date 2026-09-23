@@ -23,11 +23,11 @@ export const seasonalPalettes = {
     peakFront: '#8EA9C0', ridgeBack: '#6E8BA4', ridgeFront: '#455F78', trees: '#344C63',
   },
   spring: {
-    ...shared, bg: '#FCF6F8', card: '#FFFBFC', text: '#3F3038', muted: '#806B76',
-    border: '#EADDE3', primary: '#995470', primarySoft: '#F5DFE8',
-    yellow: '#F8E8EF', yellowBorder: '#EBCFDC', yellowInk: '#88536B',
-    sky: '#F0D4DF', sun: '#FFF1E8', peakBack: '#CF9EAF', peakMiddle: '#BB809A',
-    peakFront: '#A66C87', ridgeBack: '#895D79', ridgeFront: '#65455F', trees: '#573B53',
+    ...shared, bg: '#FFF3F7', card: '#FFFAFC', text: '#513344', muted: '#846575',
+    border: '#F1D6E2', primary: '#A14E73', primarySoft: '#FBDCE9',
+    yellow: '#FFE8F1', yellowBorder: '#F4CDDF', yellowInk: '#914765',
+    sky: '#FCE4EF', sun: '#FFF8FC', peakBack: '#F3D2E2', peakMiddle: '#EBC0D5',
+    peakFront: '#DDA8C3', ridgeBack: '#C989AB', ridgeFront: '#885774', trees: '#79506A',
   },
   summer: {
     ...shared, bg: '#F4F8F1', card: '#FCFEFA', text: '#293C2F', muted: '#647463',
@@ -53,7 +53,7 @@ export const themes = {
 };
 export type ThemeId = keyof typeof themes;
 export type Palette = typeof seasonalPalettes.spring;
-export const themeNames: Record<ThemeId, string> = { winter: 'Snowfall', spring: 'Blossom', summer: 'Forest', autumn: 'Autumn', lavender: 'Lavender', ocean: 'Ocean', sunset: 'Sunset' };
+export const themeNames: Record<ThemeId, string> = { winter: 'Snowfall', spring: 'Sakura Blossom', summer: 'Forest', autumn: 'Autumn', lavender: 'Lavender', ocean: 'Ocean', sunset: 'Sunset' };
 export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(themes, value);
 }
