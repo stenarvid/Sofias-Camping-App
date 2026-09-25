@@ -8,6 +8,15 @@ Repository: https://github.com/stenarvid/expo-init
 
 For campers and hikers: categorized gear with quantities, fill targets and nested sub-items; reusable kits and essential items; independent packing checklists; one trip page containing a place, photos, descriptions, emojis and moods. Map pins have editable place names, stickers and colors. Themes change the app's colors and scenery. JSON backup/restore includes photos.
 
+### Upcoming trips, Quick Pack and recipes
+
+- **Upcoming trips:** Start a trip with a departure date/time. Choose a notification one day, one week, one calendar month before, or choose a custom time. Month offsets clamp to the last valid day (March 31 → February 28/29). Past reminder times are rejected. Trip pages also support multiple named packing reminders, such as charging a headlamp or packing medication. Existing reminders keep their explicit dates if departure changes; remove/recreate them to move them.
+- **Local notifications:** grant notification permission when scheduling. Notifications open the corresponding trip. Android may also require “Alarms & reminders” permission for exact scheduling; custom builds declare SCHEDULE_EXACT_ALARM. Delivery is controlled by the device and its battery/notification settings. These are local reminders, not remote push messages. SDK 57 local notification APIs are imported through `src/lib/localNotifications.ts` to avoid the package barrel's remote-push initialization in Android Expo Go. Verify this adapter if upgrading Expo.
+- **Quick Pack:** open the focused packing view on a trip, mark items packed/unpacked and mark important items required. Kit essentials are required too. Add a missing required item directly to a trip, even if it is not in Owned Items. “I am ready” opens a review popup with checkboxes; Ready is disabled while required items remain unpacked. Optional omissions require explicit confirmation. Confirmation stays on the trip and does not finish it. Changing packing clears readiness.
+- **Sounds:** short locally generated tones play for tab/button actions, successful item saves and packing. Mute action sounds in Settings. They respect media volume and silent-mode behavior; notification sounds are controlled separately by the OS.
+- **Recipes:** save ingredients, instructions, personal notes, a photo and a tried flag. Import an HTTPS website with Schema.org Recipe JSON-LD into an editable draft. Sites that block requests or omit structured data need manual entry. Imported text should be reviewed; add your own photo using the picker. Share text or a standalone HTML recipe file containing the photo. Retain source attribution.
+- Backups include recipes/photos, departure dates and reminder descriptions/times. Device notification IDs are not reused: after restore, open the trip and enable each future reminder on the receiving device.
+
 Gear and memories stay in local SQLite storage and app files. Maps and current weather require internet. Weather requests send the selected coordinates to Open-Meteo; the map downloads OpenStreetMap tiles through a Leaflet WebView. Photos and journal text are not sent to either service.
 
 ## Clone, install and run in Expo Go
@@ -53,6 +62,10 @@ These components are imported from `react-native`. StyleSheet and Alert are APIs
 | expo-document-picker | Select a JSON backup to restore | src/lib/backup.ts |
 | expo-sharing | Export a backup using native sharing | src/lib/backup.ts |
 | expo-status-bar | Status bar appearance | app/_layout.tsx |
+| expo-notifications | Local trip and packing reminders | src/lib/reminders.ts |
+| expo-audio | Short action feedback tones | src/components/FeedbackProvider.tsx |
+
+The date/time controls use the additional external package `@react-native-community/datetimepicker`. The generated WAV assets in `assets/sounds/` contain synthesized tones, not third-party recordings.
 
 **Expo Router is a separate requirement, not one of these modules.** Routes live in `app/`. Trip cards navigate to `/trips/<id>`; `app/trips/[id].tsx` reads that ID using `useLocalSearchParams` and loads the corresponding checklist. Item and kit editors also use route IDs.
 
@@ -82,7 +95,9 @@ npm test
 npx expo export --platform android --output-dir .expo/submission-check --max-workers 2
 ```
 
-Tests cover hierarchy, snapshots, quantities/fill targets, backups, journal migration, pin appearance, JSON weather/error handling and rapid packing taps/unsaved notes. They use real SQL in an in-memory database and controlled native mocks. They are not end-to-end device tests, and bundle compilation does not prove every native interaction works.
+Tests cover hierarchy, snapshots, quantities/fill targets, backups, journal migration, pin appearance, JSON weather/error handling, rapid packing taps/unsaved notes, required-item readiness, calendar reminder offsets, notification permissions/cleanup and structured recipe imports. They use real SQL in an in-memory database and controlled native mocks. They are not end-to-end device tests, and bundle compilation does not prove every native interaction works.
+
+For the new features, rehearse on a device: schedule a custom reminder a few minutes ahead and tap the delivered notification; mark a Quick Pack item required and confirm Ready stays disabled until it is packed; check an optional item directly in the review popup; toggle action sounds; save/import a recipe and share its photo file. Restore a backup and explicitly re-enable a future reminder. Notification delivery and audible playback still require this device check.
 
 See [docs/PRESENTATION.md](docs/PRESENTATION.md) for the manual device checklist and a roughly 12-minute presentation outline.
 

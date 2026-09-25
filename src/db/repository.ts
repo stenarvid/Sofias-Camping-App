@@ -233,7 +233,7 @@ export async function createTripFromKit(db: SQLiteDatabase, input: { name: strin
       const trip = await getTrip(db, tripId);
       if (!trip) throw new Error('Trip no longer exists.');
       if (trip.kit_id || (await listTripItems(db, tripId)).length) throw new Error('This trip already has a checklist.');
-      await db.runAsync('UPDATE trips SET kit_id = ?, kit_name = ? WHERE id = ?', kit.id, kit.name, tripId);
+      await db.runAsync('UPDATE trips SET kit_id = ?, kit_name = ?, ready_at=NULL WHERE id = ?', kit.id, kit.name, tripId);
     } else await db.runAsync(
       'INSERT INTO trips (id, name, kit_id, kit_name, start_date, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       tripId, input.name.trim(), kit.id, kit.name, input.startDate, 'active', now
@@ -251,11 +251,17 @@ export async function createTripFromKit(db: SQLiteDatabase, input: { name: strin
 }
 
 export async function setTripItemPacked(db: SQLiteDatabase, id: string, packed: boolean) {
-  await db.runAsync('UPDATE trip_items SET is_packed = ? WHERE id = ?', packed ? 1 : 0, id);
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE trip_items SET is_packed = ? WHERE id = ?', packed ? 1 : 0, id);
+    await db.runAsync('UPDATE trips SET ready_at=NULL WHERE id=(SELECT trip_id FROM trip_items WHERE id=?)', id);
+  });
 }
 
 export async function resetTripChecklist(db: SQLiteDatabase, tripId: string) {
-  await db.runAsync('UPDATE trip_items SET is_packed = 0 WHERE trip_id = ?', tripId);
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE trip_items SET is_packed = 0 WHERE trip_id = ?', tripId);
+    await db.runAsync('UPDATE trips SET ready_at=NULL WHERE id=?', tripId);
+  });
 }
 
 export async function saveJournal(db: SQLiteDatabase, tripId: string, text: string, rating: number | null) {

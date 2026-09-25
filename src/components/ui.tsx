@@ -1,3 +1,4 @@
+import { playFeedback } from '@/src/lib/feedback';
 import type { Palette } from '@/src/lib/theme';
 import { PropsWithChildren } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
@@ -40,7 +41,7 @@ export function Button({ title, onPress, icon, variant = 'primary', disabled = f
 
   const variantStyle = variant === 'primary' ? styles.buttonPrimary : variant === 'danger' ? styles.buttonDanger : styles.buttonSecondary;
   const textStyle = variant === 'secondary' ? styles.buttonTextSecondary : styles.buttonTextPrimary;
-  return <Pressable disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, variantStyle, (pressed || disabled) && { opacity: .65 }]}>{icon ? <Ionicons name={icon} size={19} color={variant === 'secondary' ? colors.text : colors.white} /> : null}<Text style={textStyle}>{title}</Text></Pressable>;
+  return <Pressable disabled={disabled} onPress={() => { playFeedback(); onPress(); }} style={({ pressed }) => [styles.button, variantStyle, (pressed || disabled) && { opacity: .65 }]}>{icon ? <Ionicons name={icon} size={19} color={variant === 'secondary' ? colors.text : colors.white} /> : null}<Text style={textStyle}>{title}</Text></Pressable>;
 }
 
 export function IconBadge({ icon, warning = false }: { icon: string; warning?: boolean }) {

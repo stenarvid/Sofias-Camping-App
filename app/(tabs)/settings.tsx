@@ -1,4 +1,6 @@
-import { Alert, Pressable, Text, View } from 'react-native';
+import { useFeedbackSettings } from '@/src/components/FeedbackProvider';
+import { reconcileReminders } from '@/src/lib/reminders';
+import { Alert, Switch, Pressable, Text, View } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Card, Screen, Title, useUI } from '@/src/components/ui';
@@ -11,6 +13,7 @@ export default function Settings() {
   const { colors, theme } = useTheme();
   const ui = useUI();
 
+  const sound = useFeedbackSettings();
   const db = useSQLiteContext();
   const exportAll = async () => {
     try { await createBackup(db); }
@@ -19,7 +22,7 @@ export default function Settings() {
   const importAll = () => Alert.alert('Restore backup?', 'This replaces all current CampMate data on this device.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Restore', style: 'destructive', onPress: async () => {
-      try { if (await importBackup(db)) Alert.alert('Restored', 'Your gear, kits, trips, journals and photos were imported.'); }
+      try { if (await importBackup(db)) { await reconcileReminders(db); Alert.alert('Restored', 'Data restored. Open each trip to re-enable future reminders on this device.'); } }
       catch (error) { Alert.alert('Import failed', error instanceof Error ? error.message : 'Unknown error'); }
     } },
   ]);
@@ -35,6 +38,7 @@ export default function Settings() {
       </Pressable>)}
     </Card>
     <Text style={ui.muted}>Importing a backup replaces the data currently saved on this device.</Text>
+<Card><View style={ui.row}><Text style={[ui.label, {flex:1}]}>Action sounds</Text><Switch value={sound.enabled} onValueChange={value => { void sound.setEnabled(value).catch(() => Alert.alert('Could not save sound preference')); }}/></View></Card>
     <Text style={[ui.cardTitle, { marginTop: 12 }]}>Appearance</Text>
 <Card style={{gap:12}}><View style={ui.row}><Text style={[ui.label,{flex:1}]}>Theme: {themeNames[theme]}</Text><ThemePicker/></View><Text style={ui.muted}>Pick your palette and scenery. Your choice stays the same until you change it.</Text></Card>
     <Text style={[ui.cardTitle, { marginTop: 12 }]}>About CampMate</Text>

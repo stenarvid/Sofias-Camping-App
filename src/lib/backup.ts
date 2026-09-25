@@ -9,7 +9,7 @@ import { validatePinSticker, validatePinDetails } from './pinStickers';
 import { validateJournal } from '@/src/db/journals';
 
 import { mergeLegacyJournals } from '@/src/db/mergeJournals';
-const VERSION = 7;
+const VERSION = 8;
 
 type Attachment = { uri: string; extension: string; base64: string };
 type Backup = {
@@ -18,7 +18,7 @@ type Backup = {
   attachments: Attachment[];
 };
 
-const tables = ['categories','owned_items','kits','kit_items','trips','trip_items','trip_photos','journals','journal_posts','trip_posts'] as const;
+const tables = ['categories','owned_items','kits','kit_items','trips','trip_items','trip_photos','journals','journal_posts','trip_posts','recipes','reminders'] as const;
 
 export async function createBackup(db: SQLiteDatabase) {
   const data: Record<string, any[]> = {};
@@ -29,6 +29,8 @@ export async function createBackup(db: SQLiteDatabase) {
   data.kits.forEach(r => r.image_uri && uris.add(r.image_uri));
   data.trip_photos.forEach(r => r.uri && uris.add(r.uri));
   data.trip_posts.forEach(r => r.image_uri && uris.add(r.image_uri));
+  data.recipes.forEach(r => r.image_uri && uris.add(r.image_uri));
+  data.reminders = data.reminders.map(r => ({...r, notification_id: null}));
   data.journal_posts.forEach(r => r.image_uri && uris.add(r.image_uri));
   const attachments: Attachment[] = [];
   for (const uri of uris) {
@@ -51,11 +53,11 @@ export async function importBackup(db: SQLiteDatabase) {
   if (result.canceled) return false;
   const file = new File(result.assets[0].uri);
   const backup = JSON.parse(await file.text()) as Backup;
-  if (!backup || backup.app !== 'CampMate' || ![1, 2, 3, 4, 5, 6, VERSION].includes(backup.version) || !backup.data || typeof backup.data !== 'object' || Array.isArray(backup.data)) throw new Error('This is not a supported CampMate backup.');
+  if (!backup || backup.app !== 'CampMate' || ![1, 2, 3, 4, 5, 6, 7, VERSION].includes(backup.version) || !backup.data || typeof backup.data !== 'object' || Array.isArray(backup.data)) throw new Error('This is not a supported CampMate backup.');
   // Missing tables are not empty tables: reject truncated exports before any deletion.
   for (const table of tables) {
     const rows = backup.data[table];
-    const optionalLegacyTable = (backup.version < 4 && (table === 'journals' || table === 'journal_posts')) || (backup.version < 7 && table === 'trip_posts');
+    const optionalLegacyTable = (backup.version < 4 && (table === 'journals' || table === 'journal_posts')) || (backup.version < 7 && table === 'trip_posts') || (backup.version < 8 && (table === 'recipes' || table === 'reminders'));
     if (rows === undefined && optionalLegacyTable) continue;
     if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
       throw new Error(`The backup is incomplete or damaged (${table}). Your current data has not been replaced.`);
@@ -77,6 +79,12 @@ export async function importBackup(db: SQLiteDatabase) {
     validatePinSticker(trip.pin_sticker ?? ''); validatePinDetails(trip.pin_color ?? '', trip.place_name ?? '');
     if (trip.latitude != null || trip.longitude != null) validateJournal(trip.name, trip.latitude, trip.longitude);
   }
+  for (const recipe of backup.data.recipes || []) {
+    if (typeof recipe.title !== 'string' || !recipe.title.trim() || recipe.title.length > 160 || typeof recipe.ingredients !== 'string' || typeof recipe.instructions !== 'string' || typeof recipe.notes !== 'string' || (recipe.source_url && !/^https?:\/\//i.test(recipe.source_url))) throw new Error('Invalid recipe in backup.');
+  }
+  for (const reminder of backup.data.reminders || []) {
+    if (typeof reminder.label !== 'string' || !reminder.label.trim() || !Number.isFinite(Date.parse(reminder.due_at))) throw new Error('Invalid reminder in backup.');
+  }
   const uriMap = new Map<string,string>();
   for (const a of backup.attachments || []) {
     try { uriMap.set(a.uri, restorePhoto(a.base64, a.extension, 'import')); } catch { /* skip corrupt attachment */ }
@@ -87,7 +95,7 @@ export async function importBackup(db: SQLiteDatabase) {
   const mappedPosts = (backup.data.journal_posts || []).map(r => ({ ...r, image_uri: r.image_uri ? uriMap.get(r.image_uri) || null : null }));
 
   await db.withTransactionAsync(async()=>{
-    await db.execAsync('DELETE FROM journal_posts; DELETE FROM journals;');
+    await db.execAsync('DELETE FROM recipes; DELETE FROM reminders; DELETE FROM journal_posts; DELETE FROM journals;');
     await db.execAsync('DELETE FROM trip_photos; DELETE FROM trip_items; DELETE FROM trips; DELETE FROM kit_items; DELETE FROM kits; DELETE FROM owned_items; DELETE FROM categories;');
     for(const r of backup.data.categories||[]) await db.runAsync('INSERT INTO categories (id,name,icon,created_at) VALUES (?,?,?,?)',r.id,r.name,r.icon,r.created_at);
     for(const r of mappedItems) await db.runAsync('INSERT INTO owned_items (id,name,description,category_id,image_uri,created_at) VALUES (?,?,?,?,?,?)',r.id,r.name,r.description,r.category_id,r.image_uri,r.created_at);
@@ -105,6 +113,9 @@ export async function importBackup(db: SQLiteDatabase) {
     for(const r of backup.data.journals||[]) await db.runAsync('INSERT INTO journals (id,title,latitude,longitude,created_at,updated_at,pin_sticker,pin_color,place_name) VALUES (?,?,?,?,?,?,?,?,?)',r.id,r.title,r.latitude,r.longitude,r.created_at,r.updated_at,r.pin_sticker ?? '',r.pin_color ?? '',r.place_name ?? '');
     for(const r of mappedPosts) await db.runAsync('INSERT INTO journal_posts (id,journal_id,image_uri,description,emoji,mood,created_at) VALUES (?,?,?,?,?,?,?)',r.id,r.journal_id,r.image_uri,r.description,r.emoji,r.mood,r.created_at);
     for (const r of backup.data.trip_posts || []) await db.runAsync('INSERT INTO trip_posts (id,trip_id,image_uri,description,emoji,mood,created_at) VALUES (?,?,?,?,?,?,?)',r.id,r.trip_id,r.image_uri ? uriMap.get(r.image_uri) || null : null,r.description,r.emoji,r.mood,r.created_at);
+    for (const r of backup.data.trips) await db.runAsync('UPDATE trips SET scheduled_at=?,ready_at=? WHERE id=?',r.scheduled_at ?? null,r.ready_at ?? null,r.id);
+    for (const r of backup.data.recipes || []) await db.runAsync('INSERT INTO recipes (id,title,ingredients,instructions,notes,image_uri,source_url,tried,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',r.id,r.title,r.ingredients,r.instructions,r.notes,r.image_uri ? uriMap.get(r.image_uri) || null : null,r.source_url,r.tried,r.created_at,r.updated_at);
+    for (const r of backup.data.reminders || []) await db.runAsync('INSERT INTO reminders (id,trip_id,label,due_at,notification_id) VALUES (?,?,?,?,NULL)',r.id,r.trip_id,r.label,r.due_at);
     await mergeLegacyJournals(db);
   });
   return true;

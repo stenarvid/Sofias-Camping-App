@@ -44,6 +44,9 @@ const { migrateDb } = load('src/db/migrate.ts');
 const tree = load('src/lib/itemTree.ts');
 const backup = load('src/lib/backup.ts');
 const journalRepo = load('src/db/journals.ts');
+const planning = load('src/db/planning.ts');
+const recipes = load('src/db/recipes.ts');
+const recipeImport = load('src/lib/recipeImport.ts');
 const themePreference = load('src/db/themePreference.ts');
 const { seasonForDate, seasonalPalettes } = load('src/lib/theme.ts');
 
@@ -427,6 +430,69 @@ test('a trip without a kit or pin supports posts and later location and checklis
   await journalRepo.setTripLocation(db, id, 59, 18);
   assert.equal((await repo.getTrip(db, id)).latitude, 59);
   assert.equal((await repo.listTrips(db))[0].post_count, 1);
+});
+
+test('readiness rejects missing required gear, permits optional omissions and resets on packing changes', async t => {
+  const { db } = await setup(t);
+  const id = await journalRepo.createPlainTrip(db, 'Camp', '2030-06-01');
+  await planning.addRequiredItem(db, id, 'Medication');
+  const [item] = await repo.listTripItems(db, id);
+  await assert.rejects(planning.markTripReady(db, id), /Medication/);
+  assert.equal((await repo.getTrip(db, id)).ready_at, null);
+  await repo.setTripItemPacked(db, item.id, true);
+  await planning.markTripReady(db, id);
+  assert.ok((await repo.getTrip(db, id)).ready_at);
+  await repo.setTripItemPacked(db, item.id, false);
+  assert.equal((await repo.getTrip(db, id)).ready_at, null);
+  await planning.setImportant(db, id, item.id, false);
+  await planning.markTripReady(db, id);
+  assert.ok((await repo.getTrip(db, id)).ready_at);
+  await repo.resetTripChecklist(db, id);
+  assert.equal((await repo.getTrip(db, id)).ready_at, null);
+});
+
+test('reminder presets use local calendar days and clamp one-month offsets', async t => {
+  assert.equal(planning.localDate(planning.reminderDate(new Date(2030, 2, 31, 9), 'month')), '2030-02-28');
+  assert.equal(planning.localDate(planning.reminderDate(new Date(2032, 2, 31, 9), 'month')), '2032-02-29');
+  const day = planning.reminderDate(new Date(2030, 6, 5, 9), 'day');
+  assert.equal(day.getHours(), 9); assert.equal(day.getDate(), 4);
+  assert.equal(planning.localDate(planning.reminderDate(new Date(2030, 0, 3, 9), 'week')), '2029-12-27');
+  const { db } = await setup(t);
+  const id = await journalRepo.createPlainTrip(db, 'Future', '2030-06-01');
+  await repo.completeTrip(db, id);
+  const departure = new Date(Date.now()+86400000);
+  await planning.scheduleTrip(db, id, departure);
+  assert.equal((await repo.getTrip(db, id)).scheduled_at, departure.toISOString());
+  assert.equal((await repo.getTrip(db, id)).status, 'active');
+  await assert.rejects(planning.scheduleTrip(db, id, new Date(0)), /future/);
+});
+
+test('recipes, photos and reminders survive backup without reusing native notification IDs', async t => {
+  const { db } = await setup(t);
+  const trip = await journalRepo.createPlainTrip(db, 'Cooking trip', '2030-01-01');
+  const recipe = await recipes.saveRecipe(db, {title:'Camp pasta',ingredients:'Pasta\nWater',instructions:'Boil water. Cook pasta.',notes:'Tried by the lake',image_uri:'recipe.jpg',source_url:'https://example.org/recipe',tried:1});
+  files.set('recipe.jpg','photo bytes');
+  const due = new Date(Date.now()+86400000).toISOString();
+  await db.runAsync('INSERT INTO reminders VALUES (?,?,?,?,?)','r1',trip,'Pack the cookpot',due,'old-device-id');
+  importUri = await backup.createBackup(db);
+  assert.equal(JSON.parse(files.get(importUri)).data.reminders[0].notification_id,null);
+  await recipes.deleteRecipe(db,recipe);
+  await backup.importBackup(db);
+  const restored = await recipes.getRecipe(db,recipe);
+  assert.equal(restored.tried,1); assert.equal(files.get(restored.image_uri),'photo bytes');
+  assert.equal((await planning.listReminders(db,trip))[0].notification_id,null);
+  assert.equal((await planning.listReminders(db,trip))[0].label,'Pack the cookpot');
+  await assert.rejects(recipes.saveRecipe(db,{...restored,title:' '}),/title/);
+});
+
+test('recipe imports handle graphs and nested instructions without executing markup', () => {
+  const html='<script type="application/ld+json">'+JSON.stringify({'@graph':[{'@type':['Recipe'],name:'Soup &amp; bread',recipeIngredient:['Water','Salt'],recipeInstructions:[{'@type':'HowToSection',itemListElement:[{text:'<b>Boil</b> water'},{text:'Add salt'}]}]}]})+'</script>';
+  const draft=recipeImport.parseRecipeHtml(html,'https://example.org/soup');
+  assert.equal(draft.title,'Soup & bread');
+  assert.equal(draft.ingredients,'Water\nSalt');
+  assert.equal(draft.instructions,'Boil water\n\nAdd salt');
+  assert.throws(()=>recipeImport.parseRecipeHtml('<html>No recipe</html>','https://example.org'),/No structured/);
+  assert.throws(()=>recipeImport.parseRecipeHtml('x'.repeat(2_000_001),'https://example.org'),/too large/);
 });
 
 test('map theme and sticker changes preserve viewport and reuse the draggable draft marker', () => {

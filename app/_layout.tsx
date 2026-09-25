@@ -1,3 +1,5 @@
+import { FeedbackProvider } from '@/src/components/FeedbackProvider';
+import NotificationNavigation from '@/src/components/NotificationNavigation';
 import { Stack } from 'expo-router';
 import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
@@ -9,6 +11,7 @@ function ThemedNavigation() {
 
   return (
     <>
+      <NotificationNavigation/>
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerStyle: { backgroundColor: colors.bg }, headerTintColor: colors.text, headerShadowVisible: false, contentStyle: { backgroundColor: colors.bg } }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -18,6 +21,8 @@ function ThemedNavigation() {
         <Stack.Screen name="kits/[id]" options={{ title: 'Edit kit' }} />
         <Stack.Screen name="trips/new" options={{ title: 'Start trip' }} />
         <Stack.Screen name="trips/[id]" options={{ title: 'Trip' }} />
+        <Stack.Screen name="recipes/new" options={{ title: 'Add recipe' }} />
+        <Stack.Screen name="recipes/[id]" options={{ title: 'Recipe' }} />
         <Stack.Screen name="categories" options={{ title: 'Categories' }} />
         <Stack.Screen name="journals/[id]" options={{ title: 'Journal' }} />
       </Stack>
@@ -26,5 +31,5 @@ function ThemedNavigation() {
 }
 
 export default function RootLayout() {
-  return <SQLiteProvider databaseName="campmate.db" onInit={migrateDb}><ThemeProvider><ThemedNavigation/></ThemeProvider></SQLiteProvider>;
+  return <SQLiteProvider databaseName="campmate.db" onInit={migrateDb}><ThemeProvider><FeedbackProvider><ThemedNavigation/></FeedbackProvider></ThemeProvider></SQLiteProvider>;
 }

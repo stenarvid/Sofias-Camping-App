@@ -141,7 +141,7 @@ export async function migrateDb(db: SQLiteDatabase) {
   }
 
   const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(trips)');
-  for (const [name, definition] of Object.entries({ latitude: 'REAL', longitude: 'REAL', pin_sticker: "TEXT NOT NULL DEFAULT ''", pin_color: "TEXT NOT NULL DEFAULT ''", place_name: "TEXT NOT NULL DEFAULT ''", updated_at: 'TEXT', legacy_journal_id: 'TEXT' })) {
+  for (const [name, definition] of Object.entries({ scheduled_at: 'TEXT', ready_at: 'TEXT', latitude: 'REAL', longitude: 'REAL', pin_sticker: "TEXT NOT NULL DEFAULT ''", pin_color: "TEXT NOT NULL DEFAULT ''", place_name: "TEXT NOT NULL DEFAULT ''", updated_at: 'TEXT', legacy_journal_id: 'TEXT' })) {
     if (!columns.some(column => column.name === name)) await db.execAsync(`ALTER TABLE trips ADD COLUMN ${name} ${definition};`);
   }
   await db.execAsync(`CREATE TABLE IF NOT EXISTS trip_posts (
@@ -149,6 +149,17 @@ export async function migrateDb(db: SQLiteDatabase) {
     image_uri TEXT, description TEXT NOT NULL, emoji TEXT NOT NULL, mood TEXT NOT NULL, created_at TEXT NOT NULL
   ); CREATE INDEX IF NOT EXISTS trip_posts_trip ON trip_posts(trip_id);`);
   await db.withTransactionAsync(() => mergeLegacyJournals(db));
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS reminders (
+      id TEXT PRIMARY KEY NOT NULL, trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      label TEXT NOT NULL, due_at TEXT NOT NULL, notification_id TEXT
+    );
+    CREATE TABLE IF NOT EXISTS recipes (
+      id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, ingredients TEXT NOT NULL,
+      instructions TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', image_uri TEXT,
+      source_url TEXT, tried INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+  `);
 
   const row = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM categories');
   if ((row?.count ?? 0) === 0) {

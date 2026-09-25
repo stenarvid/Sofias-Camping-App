@@ -1,15 +1,51 @@
-import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+﻿import { useEffect, useRef, useState } from 'react';
+import { Alert, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Button, Card, Empty, Field, Screen, useUI } from '@/src/components/ui';
+import { Button, Card, Field, Screen, useUI } from '@/src/components/ui';
+import { DateTimeField } from '@/src/components/DateTimeField';
 import { createPlainTrip } from '@/src/db/journals';
 import { createTripFromKit, listKits } from '@/src/db/repository';
+import { localDate, reminderDate, scheduleTrip } from '@/src/db/planning';
+import { addReminder } from '@/src/lib/reminders';
 import type { Kit } from '@/src/types/models';
-import { useTheme } from '@/src/components/ThemeProvider';
 
-export default function NewTrip(){
-  const { colors } = useTheme();
-  const ui = useUI();
-const db=useSQLiteContext();const[kits,setKits]=useState<Kit[]>([]);const[kitId,setKitId]=useState('');const[name,setName]=useState('');const[startDate,setStartDate]=useState(new Date().toISOString().slice(0,10));useEffect(()=>{listKits(db).then(k=>{setKits(k);})},[db]);const busy=useRef(false);const [saving,setSaving]=useState(false);const start=async()=>{if(busy.current)return;if(!name.trim())return Alert.alert('Trip name required');busy.current=true;setSaving(true);try{const id=kitId?await createTripFromKit(db,{name,kitId,startDate}):await createPlainTrip(db,name,startDate);router.replace(`/trips/${id}`)}catch(error){Alert.alert('Could not start trip',error instanceof Error?error.message:'Please try again.')}finally{busy.current=false;setSaving(false)}};return <Screen><Field label="Trip name" value={name} onChangeText={setName} placeholder="Autumn lake trip"/><Field label="Start date" value={startDate} onChangeText={setStartDate} placeholder="YYYY-MM-DD"/><Text style={ui.cardTitle}>Packing kit (optional)</Text><Button title={kitId ? "Skip checklist" : "No checklist selected"} variant="secondary" onPress={()=>setKitId('')}/>{kits.length===0?<Empty icon="bag-outline" title="No kits yet" body="You can add a packing kit later." action="Create kit" onAction={()=>router.push('/kits/new')}/>:kits.map(k=><Pressable key={k.id} onPress={()=>setKitId(k.id)}><Card style={{borderColor:kitId===k.id?colors.primary:colors.border}}><View style={ui.row}><Ionicons name="bag-outline" size={26} color={colors.primary}/><View style={{flex:1}}><Text style={ui.cardTitle}>{k.name}</Text><Text style={ui.muted}>{k.item_count ?? 0} items</Text></View>{kitId===k.id?<Ionicons name="checkmark-circle" size={24} color={colors.primary}/>:null}</View></Card></Pressable>)}<Button title="Start trip" disabled={saving} icon="trail-sign-outline" onPress={start}/></Screen>}
+export default function NewTrip() {
+  const db = useSQLiteContext(); const ui = useUI();
+  const [kits,setKits] = useState<Kit[]>([]); const [kitId,setKitId] = useState('');
+  const [name,setName] = useState(''); const [departure,setDeparture] = useState(new Date(Date.now()+3600000));
+  const [reminder,setReminder] = useState<Date | null>(null);
+  const [saving,setSaving] = useState(false); const busy = useRef(false);
+  useEffect(() => { void listKits(db).then(setKits).catch(() => Alert.alert('Could not load kits')); }, [db]);
+  const start = async () => {
+    if (busy.current) return;
+    if (!name.trim()) return Alert.alert('Trip name required');
+    if (reminder && reminder.getTime() <= Date.now()) return Alert.alert('Reminder is in the past', 'Choose a future reminder time or select No reminder.');
+    busy.current=true; setSaving(true);
+    let id: string | null = null;
+    try {
+      id = kitId ? await createTripFromKit(db,{name,kitId,startDate:localDate(departure)}) : await createPlainTrip(db,name,localDate(departure));
+      if (departure.getTime() > Date.now()) await scheduleTrip(db,id,departure);
+      if (reminder) await addReminder(db,id,`Pack for ${name.trim()}`,reminder);
+      router.replace(`/trips/${id}`);
+    } catch (error) {
+      if (id) router.replace(`/trips/${id}`);
+      Alert.alert(id ? 'Trip saved; scheduling needs attention' : 'Could not create trip', error instanceof Error ? error.message : 'Please try again.');
+    } finally { busy.current=false; setSaving(false); }
+  };
+  return <Screen>
+    <Field label="Trip name" value={name} onChangeText={setName} maxLength={120}/>
+    <DateTimeField label="Departure date & time" value={departure} onChange={setDeparture}/>
+    <Card style={{gap:8}}><Text style={ui.cardTitle}>Packing notification (optional)</Text>
+      <Button title="No reminder" variant="secondary" onPress={() => setReminder(null)}/>
+      {([['day','1 day before'],['week','1 week before'],['month','1 month before']] as const).map(([preset,title]) => <Button key={preset} title={title} variant="secondary" onPress={() => setReminder(reminderDate(departure,preset))}/>)}
+      <Button title="Custom reminder" variant="secondary" onPress={() => setReminder(new Date(Date.now()+3600000))}/>
+      {reminder ? <DateTimeField label="Selected notification time" value={reminder} onChange={setReminder}/> : <Text style={ui.muted}>No notification selected.</Text>}
+    </Card>
+    <Text style={ui.cardTitle}>Packing kit (optional)</Text>
+    <Button title={kitId ? 'Skip checklist' : 'No checklist selected'} variant="secondary" onPress={() => setKitId('')}/>
+    {kits.map(kit => <Button key={kit.id} title={`${kitId===kit.id?'✓ ':''}${kit.name}`} variant={kitId===kit.id?'primary':'secondary'} onPress={() => setKitId(kit.id)}/>)}
+    {!kits.length ? <View><Text style={ui.muted}>You can add a kit later.</Text></View> : null}
+    <Button title={saving?'Saving…':'Save trip'} disabled={saving} onPress={start}/>
+  </Screen>;
+}

@@ -1,3 +1,4 @@
+import { playFeedback } from '@/src/lib/feedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Image, Pressable, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -61,7 +62,7 @@ export function ItemEditor({ id }: { id?: string }) {
     try { validatePackingDetails(amount, fill); }
     catch(error) { return Alert.alert('Check packing details', error instanceof Error ? error.message : 'Check the quantity and fill level.'); }
     savingRef.current = true; setSaving(true);
-    try { await saveOwnedItem(db,{id,name,description,categoryId,imageUri,parentId,childIds,quantity:amount,fillPercent:fill,newChildren:[...newChildren,...(childName.trim()?[childName.trim()]:[])]}); router.back(); }
+    try { await saveOwnedItem(db,{id,name,description,categoryId,imageUri,parentId,childIds,quantity:amount,fillPercent:fill,newChildren:[...newChildren,...(childName.trim()?[childName.trim()]:[])]}); playFeedback('success'); router.back(); }
     catch(error) { Alert.alert('Could not save item', error instanceof Error ? error.message : 'Please try again.'); }
     finally { savingRef.current = false; setSaving(false); }
   };

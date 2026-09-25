@@ -1,3 +1,7 @@
+import QuickPack from '@/src/components/QuickPack';
+import TripSchedule from '@/src/components/TripSchedule';
+import { playFeedback } from '@/src/lib/feedback';
+import { cancelTripReminders } from '@/src/lib/reminders';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Image, Pressable, Share, Text, View } from 'react-native';
 import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
@@ -33,19 +37,22 @@ export default function TripScreen(){
    if(packingBusy.current)return;
    packingBusy.current=true;setPackingSaving(true);
    const packed=!item.is_packed;
-   try{await setTripItemPacked(db,item.id,packed);setItems(prev=>prev.map(x=>x.id===item.id?{...x,is_packed:packed?1:0}:x))}
+   try{await setTripItemPacked(db,item.id,packed);playFeedback(packed?'success':'tap');setTrip(previous=>previous?{...previous,ready_at:null}:previous);setItems(prev=>prev.map(x=>x.id===item.id?{...x,is_packed:packed?1:0}:x))}
    catch{Alert.alert('Could not update checklist','Please try again.')}
    finally{packingBusy.current=false;setPackingSaving(false)}
  };
- const reset=()=>Alert.alert('Reset packing list?','Everything on this trip becomes unchecked.',[{text:'Cancel',style:'cancel'},{text:'Reset',onPress:async()=>{if(packingBusy.current)return;packingBusy.current=true;setPackingSaving(true);try{await resetTripChecklist(db,id);setItems(prev=>prev.map(item=>({...item,is_packed:0})))}catch{Alert.alert('Could not reset checklist','Please try again.')}finally{packingBusy.current=false;setPackingSaving(false)}}}]);
+ const reset=()=>Alert.alert('Reset packing list?','Everything on this trip becomes unchecked.',[{text:'Cancel',style:'cancel'},{text:'Reset',onPress:async()=>{if(packingBusy.current)return;packingBusy.current=true;setPackingSaving(true);try{await resetTripChecklist(db,id);setTrip(previous=>previous?{...previous,ready_at:null}:previous);setItems(prev=>prev.map(item=>({...item,is_packed:0})))}catch{Alert.alert('Could not reset checklist','Please try again.')}finally{packingBusy.current=false;setPackingSaving(false)}}}]);
  const addPhoto=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:.8});if(!r.canceled){const uri=persistPhoto(r.assets[0].uri,'journal');await addTripPhoto(db,id,uri);load()}};
  const save=async()=>{await saveJournal(db,id,journal,rating);Alert.alert('Saved','Journal updated.')};
- const finish=()=>Alert.alert('Finish this trip?',essentialMissing?`You still have ${essentialMissing} essential item${essentialMissing===1?'':'s'} unchecked.`:'Your journal and checklist will stay in your trip history.',[{text:'Cancel',style:'cancel'},{text:'Finish',onPress:async()=>{await saveJournal(db,id,journal,rating);await completeTrip(db,id);load()}}]);
+ const finish=()=>Alert.alert('Finish this trip?',essentialMissing?`You still have ${essentialMissing} essential item${essentialMissing===1?'':'s'} unchecked.`:'Your journal and checklist will stay in your trip history.',[{text:'Cancel',style:'cancel'},{text:'Finish',onPress:async()=>{await saveJournal(db,id,journal,rating);await cancelTripReminders(db,id);await completeTrip(db,id);load()}}]);
  const shareJournal=async()=>{if(!trip)return;const stars=rating?`\nRating: ${'★'.repeat(rating)}${'☆'.repeat(5-rating)}`:'';await Share.share({message:`🏕️ ${trip.name}\n${trip.start_date}${trip.end_date?` – ${trip.end_date}`:''}\nKit: ${trip.kit_name||'—'}${stars}\n\n${journal||'No journal notes yet.'}`})};
- const remove=()=>Alert.alert('Delete trip?','This removes the trip journal and checklist.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{await deleteTrip(db,id);router.back()}}]);
+ const remove=()=>Alert.alert('Delete trip?','This removes the trip journal and checklist.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{await cancelTripReminders(db,id);await deleteTrip(db,id);router.back()}}]);
  if(!trip)return <Screen><Text style={ui.muted}>Loading trip…</Text></Screen>;
  return <Screen>
   <View><Text style={{fontSize:27,fontWeight:'800',color:colors.text}}>{trip.name}</Text><Text style={ui.muted}>{trip.start_date} · {trip.kit_name}</Text></View>
+  <TripSchedule trip={trip} onSaved={load}/>
+  {trip.ready_at ? <Text style={ui.label}>Ready for your trip ?</Text> : null}
+  <QuickPack tripId={id} items={items} toggle={toggle} onSaved={load} saving={packingSaving}/>
   <TripMemories/>
   {!trip.kit_id && !items.length ? <TripKitPicker trip={trip} onSaved={load}/> : null}
   {items.length || trip.kit_id ? <View style={{gap:12}}><Card><View style={ui.row}><View style={{flex:1}}><Text style={ui.cardTitle}>{packed}/{items.length} packed</Text><Text style={[ui.muted,{color:essentialMissing?colors.warning:colors.muted}]}>{essentialMissing?`⚠️ ${essentialMissing} essential missing`:'All essentials packed ✓'}</Text></View><Pressable disabled={packingSaving} onPress={reset}><Ionicons name="refresh-outline" size={24} color={colors.primary}/></Pressable></View></Card>
