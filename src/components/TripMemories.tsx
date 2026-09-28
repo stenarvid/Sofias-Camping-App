@@ -16,7 +16,7 @@ import { useTheme } from '@/src/components/ThemeProvider';
 
 const emojis = ['🏕️', '😊', '🥰', '🤩', '😌', '🥶', '😴', '🌧️', '🔥', '🌅'];
 
-export default function TripMemories() {
+export default function TripMemories({ section = 'memories' }: { section?: 'plan' | 'memories' }) {
   const { colors } = useTheme();
   const ui = useUI();
 
@@ -80,6 +80,7 @@ export default function TripMemories() {
   if (error) return <View style={{ gap: 12 }}><Text style={ui.muted}>{error}</Text><Button title="Try again" onPress={load}/></View>;
   if (!journal) return <View style={{ gap: 12 }}><Text style={ui.muted}>{loaded ? 'This journal no longer exists.' : 'Loading your memories…'}</Text></View>;
   return <View style={{ gap: 12 }}>
+    <View style={{ display: section === 'plan' ? 'flex' : 'none', gap: 12 }}>
     <Card style={{ backgroundColor: colors.yellow, borderColor: colors.yellowBorder }}><View style={ui.row}><Ionicons name="location-outline" size={24} color={colors.yellowInk}/><View style={{ flex: 1 }}><Text style={ui.cardTitle}>{journal.place_name || 'A little spot to remember'}</Text><Text style={ui.muted}>{journal.latitude != null && journal.longitude != null ? `${journal.latitude.toFixed(4)}, ${journal.longitude.toFixed(4)}` : 'No map pin yet'}</Text></View></View></Card>
     <TripLocation trip={journal} onSaved={load}/>
     <TripWeather latitude={journal.latitude} longitude={journal.longitude}/>
@@ -91,6 +92,8 @@ export default function TripMemories() {
       <Button title={saving ? 'Saving...' : 'Save pin'} disabled={saving} onPress={savePin} />
       <Button title="Cancel" variant="secondary" disabled={saving} onPress={() => setEditingPin(false)} />
     </Card> : null}
+    </View>
+    <View style={{ display: section === 'memories' ? 'flex' : 'none', gap: 12 }}>
     {!composing ? <Button title="Add a post" icon="add-circle-outline" onPress={() => setComposing(true)} /> : <Card style={{ gap: 14 }}>
       <Text style={ui.cardTitle}>A moment from today</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={imageUri ? 'Change post photo' : 'Add post photo'} disabled={saving} onPress={pickPhoto} style={{ minHeight: 150, borderRadius: 10, backgroundColor: colors.yellow, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
@@ -114,5 +117,6 @@ export default function TripMemories() {
         {post.mood ? <View style={{ backgroundColor: colors.yellow, padding: 12, borderRadius: 14, gap: 4 }}><Text style={{ color: colors.yellowInk, fontSize: 12, fontWeight: '800' }}>MY MOOD</Text><Text style={{ color: colors.text, lineHeight: 21 }}>{post.mood}</Text></View> : null}
       </View>
     </Card>)}
+    </View>
   </View>;
 }

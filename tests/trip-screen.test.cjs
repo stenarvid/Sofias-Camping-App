@@ -86,3 +86,17 @@ test('rapid repeated packing taps produce one write and match the saved checkbox
   assert.equal(updated.props.items[0].is_packed, h.stored());
   assert.equal(h.stored(), 1);
 });
+
+
+test('switching trip sections preserves unsaved notes and updates the selected section', async () => {
+  const h = screenHarness(); h.render(); h.focus(); await h.flush(); h.render();
+  const tab = label => h.find(node => node.props?.accessibilityRole === 'tab' && node.props.children?.props?.children === label);
+  assert.equal(tab('Pack').props.accessibilityState.selected, true);
+  tab('Journal').props.onPress(); h.render();
+  h.find(node => node.type === 'Field' && node.props.label === 'Notes').props.onChangeText('Keep this draft');
+  h.render(); tab('Plan').props.onPress(); h.render();
+  assert.equal(tab('Plan').props.accessibilityState.selected, true);
+  assert.equal(h.find(node => node.type === 'TripMemories').props.section, 'plan');
+  tab('Journal').props.onPress(); h.render();
+  assert.equal(h.find(node => node.type === 'Field' && node.props.label === 'Notes').props.value, 'Keep this draft');
+});

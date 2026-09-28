@@ -25,6 +25,9 @@ export default function TripScreen(){
   const ui = useUI();
 
  const{id}=useLocalSearchParams<{id:string}>();const db=useSQLiteContext();const[trip,setTrip]=useState<Trip|null>(null);const[items,setItems]=useState<TripItem[]>([]);const[photos,setPhotos]=useState<TripPhoto[]>([]);const[open,setOpen]=useState<Record<string,boolean>>({});const[filter,setFilter]=useState<Filter>('all');const[journal,setJournal]=useState('');const[rating,setRating]=useState<number|null>(null);
+ const [section, setSection] = useState<'plan' | 'pack' | 'memories' | null>(null);
+ const [notesOpen, setNotesOpen] = useState(false);
+ const [optionsOpen, setOptionsOpen] = useState(false);
  const journalLoadedFor = useRef<string | null>(null);
  const packingBusy = useRef(false);
  const [packingSaving, setPackingSaving] = useState(false);
@@ -48,16 +51,20 @@ export default function TripScreen(){
  const shareJournal=async()=>{if(!trip)return;const stars=rating?`\nRating: ${'★'.repeat(rating)}${'☆'.repeat(5-rating)}`:'';await Share.share({message:`🏕️ ${trip.name}\n${trip.start_date}${trip.end_date?` – ${trip.end_date}`:''}\nKit: ${trip.kit_name||'—'}${stars}\n\n${journal||'No journal notes yet.'}`})};
  const remove=()=>Alert.alert('Delete trip?','This removes the trip journal and checklist.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{await cancelTripReminders(db,id);await deleteTrip(db,id);router.back()}}]);
  if(!trip)return <Screen><Text style={ui.muted}>Loading trip…</Text></Screen>;
+ const activeSection = section ?? (trip.status === 'completed' ? 'memories' : 'pack');
  return <Screen>
-  <View><Text style={{fontSize:27,fontWeight:'800',color:colors.text}}>{trip.name}</Text><Text style={ui.muted}>{trip.start_date} · {trip.kit_name}</Text></View>
-  <TripSchedule trip={trip} onSaved={load}/>
-  {trip.ready_at ? <Text style={ui.label}>Ready for your trip ?</Text> : null}
+  <View style={{gap:6}}><Text style={{fontSize:27,fontWeight:'800',color:colors.text}}>{trip.name}</Text><Text style={ui.muted}>{trip.start_date}{trip.kit_name ? ' ? '+trip.kit_name : ''} ? {trip.status === 'completed' ? 'Completed' : trip.ready_at ? 'Ready to go' : packed+'/'+items.length+' packed'}</Text></View>
+  <View accessibilityRole="tablist" style={{flexDirection:'row',backgroundColor:colors.primarySoft,borderRadius:16,padding:4,gap:4}}>
+    {(['plan','pack','memories'] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{selected:activeSection===value}} onPress={()=>{playFeedback();setSection(value)}} style={{flex:1,minHeight:48,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:activeSection===value?colors.card:'transparent'}}><Text style={{color:activeSection===value?colors.primary:colors.muted,fontWeight:'700'}}>{value==='plan'?'Plan':value==='pack'?'Pack':'Journal'}</Text></Pressable>)}
+  </View>
+  <View style={{display:activeSection==='plan'?'flex':'none',gap:12}}><TripSchedule trip={trip} onSaved={load}/></View>
+  <View style={{display:activeSection==='pack'?'none':'flex'}}><TripMemories section={activeSection==='plan'?'plan':'memories'}/></View>
+  <View style={{display:activeSection==='pack'?'flex':'none',gap:12}}>
   <QuickPack tripId={id} items={items} toggle={toggle} onSaved={load} saving={packingSaving}/>
-  <TripMemories/>
   {!trip.kit_id && !items.length ? <TripKitPicker trip={trip} onSaved={load}/> : null}
   {items.length || trip.kit_id ? <View style={{gap:12}}><Card><View style={ui.row}><View style={{flex:1}}><Text style={ui.cardTitle}>{packed}/{items.length} packed</Text><Text style={[ui.muted,{color:essentialMissing?colors.warning:colors.muted}]}>{essentialMissing?`⚠️ ${essentialMissing} essential missing`:'All essentials packed ✓'}</Text></View><Pressable disabled={packingSaving} onPress={reset}><Ionicons name="refresh-outline" size={24} color={colors.primary}/></Pressable></View></Card>
   <View style={{flexDirection:'row',gap:8}}>{(['all','unpacked','essential'] as Filter[]).map(f=><Pressable key={f} onPress={()=>setFilter(f)} style={{paddingHorizontal:13,paddingVertical:9,borderRadius:20,backgroundColor:filter===f?colors.primary:colors.card,borderWidth:1,borderColor:filter===f?colors.primary:colors.border}}><Text style={{fontWeight:'700',color:filter===f?colors.white:colors.text,textTransform:'capitalize'}}>{f}</Text></Pressable>)}</View>
-  <View style={{gap:8}}><View style={ui.row}><Text style={[ui.cardTitle,{flex:1}]}>Quick Pack</Text><Text style={ui.muted}>{items.length ? Math.round(packed/items.length*100) : 0}% ready</Text></View><View accessibilityRole="progressbar" accessibilityValue={{min:0,max:items.length,now:packed}} style={{height:7,borderRadius:4,backgroundColor:colors.primarySoft,overflow:'hidden'}}><View style={{height:'100%',width:`${items.length ? packed/items.length*100 : 0}%`,backgroundColor:colors.primary,borderRadius:4}}/></View></View>
+  <View style={{gap:8}}><View style={ui.row}><Text style={[ui.cardTitle,{flex:1}]}>Checklist</Text><Text style={ui.muted}>{items.length ? Math.round(packed/items.length*100) : 0}% ready</Text></View><View accessibilityRole="progressbar" accessibilityValue={{min:0,max:items.length,now:packed}} style={{height:7,borderRadius:4,backgroundColor:colors.primarySoft,overflow:'hidden'}}><View style={{height:'100%',width:`${items.length ? packed/items.length*100 : 0}%`,backgroundColor:colors.primary,borderRadius:4}}/></View></View>
   {grouped.map(([category,rows])=>{
     const key=rows[0].category_id||category;const isOpen=open[key]??true;
     const allRows=rows.flatMap(item=>[item,...descendants(items,item.id)]);
@@ -68,12 +75,19 @@ export default function TripScreen(){
     </Card>;
   })}
   </View> : null}
-  <Text style={[ui.cardTitle,{marginTop:8}]}>Trip notes & rating</Text>
+  </View>
+  <View style={{display:activeSection==='memories'?'flex':'none',gap:12}}>
+  <Pressable accessibilityRole="button" accessibilityState={{expanded:notesOpen}} onPress={()=>setNotesOpen(!notesOpen)} style={[ui.row,{paddingVertical:14}]}><Text style={[ui.cardTitle,{flex:1}]}>Trip notes & rating</Text><Ionicons name={notesOpen?'chevron-up':'chevron-down'} size={20} color={colors.muted}/></Pressable>
+  <View style={{display:notesOpen?'flex':'none',gap:12}}>
   <Field label="Notes" value={journal} onChangeText={setJournal} multiline placeholder="Best moment, what went wrong, what you forgot..."/>
   <Text style={ui.label}>Rating</Text><View style={{flexDirection:'row',gap:8}}>{[1,2,3,4,5].map(n=><Pressable key={n} onPress={()=>setRating(n)}><Ionicons name={(rating??0)>=n?'star':'star-outline'} size={32} color={colors.warning}/></Pressable>)}</View>
   <View style={{flexDirection:'row',flexWrap:'wrap',gap:9}}>{photos.map(p=><View key={p.id} style={{position:'relative'}}><Image source={{uri:p.uri}} style={{width:100,height:100,borderRadius:14}}/><Pressable onPress={()=>Alert.alert('Remove photo?','',[{text:'Cancel',style:'cancel'},{text:'Remove',style:'destructive',onPress:async()=>{await deleteTripPhoto(db,p.id);load()}}])} style={{position:'absolute',right:5,top:5,backgroundColor:'rgba(0,0,0,.55)',borderRadius:20,padding:4}}><Ionicons name="close" size={18} color="white"/></Pressable></View>)}</View>
   <Button title="Add journal photo" variant="secondary" icon="images-outline" onPress={addPhoto}/><Button title="Save journal" icon="save-outline" onPress={save}/><Button title="Share journal" variant="secondary" icon="share-social-outline" onPress={shareJournal}/>
+  </View></View>
+  <Pressable accessibilityRole="button" accessibilityState={{expanded:optionsOpen}} onPress={()=>setOptionsOpen(!optionsOpen)} style={[ui.row,{paddingVertical:14}]}><Text style={[ui.muted,{flex:1}]}>Trip options</Text><Ionicons name={optionsOpen?'chevron-up':'chevron-down'} size={20} color={colors.muted}/></Pressable>
+  <View style={{display:optionsOpen?'flex':'none',gap:12}}>
   {trip.status==='active'?<Button title="Finish trip" variant={essentialMissing?'secondary':'primary'} icon="checkmark-circle-outline" onPress={finish}/>:<Card><Text style={ui.cardTitle}>Trip completed ✓</Text><Text style={ui.muted}>You can still edit and share the journal.</Text></Card>}
   <Button title="Delete trip" variant="danger" icon="trash-outline" onPress={remove}/>
+  </View>
  </Screen>
 }

@@ -13,6 +13,7 @@ export default function QuickPack({ tripId, items, toggle, onSaved, saving }: { 
   const db = useSQLiteContext(); const ui = useUI(); const { colors } = useTheme(); const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<'pack' | 'review' | null>(null); const [index, setIndex] = useState(0);
   const [requiredName, setRequiredName] = useState(''); const [busy, setBusy] = useState(false); const lock = useRef(false);
+  const [addingRequired, setAddingRequired] = useState(false);
   const [reviewIds, setReviewIds] = useState<string[]>([]);
   const blocked = busy || saving;
   const missing = items.filter(item => !item.is_packed); const required = missing.filter(item => item.is_essential);
@@ -26,8 +27,11 @@ export default function QuickPack({ tripId, items, toggle, onSaved, saving }: { 
   return <>
     <Card style={{ gap: 8 }}><Text style={ui.cardTitle}>Quick Pack</Text>
       <Button title="Open Quick Pack" disabled={!items.length || blocked} onPress={() => { setIndex(0); setMode('pack'); }}/>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: addingRequired }} onPress={() => setAddingRequired(!addingRequired)} style={{ paddingVertical: 12 }}><Text style={{ color: colors.primary, fontWeight: '600' }}>{addingRequired ? 'Cancel adding item' : '+ Add a required item'}</Text></Pressable>
+      {addingRequired ? <>
       <Field label="Missing an important item?" placeholder="Add required item, e.g. medication" value={requiredName} onChangeText={setRequiredName} maxLength={120}/>
-      <Button title="Add required item" variant="secondary" disabled={!requiredName.trim() || blocked} onPress={() => run(async () => { await addRequiredItem(db, tripId, requiredName); setRequiredName(''); await onSaved(); })}/>
+      <Button title="Add required item" variant="secondary" disabled={!requiredName.trim() || blocked} onPress={() => run(async () => { await addRequiredItem(db, tripId, requiredName); setRequiredName(''); setAddingRequired(false); await onSaved(); })}/>
+      </> : null}
       <Button title="I am ready for this trip" disabled={blocked} onPress={review}/>
     </Card>
     <Modal visible={mode !== null} animationType="slide" onRequestClose={() => { if (!blocked) setMode(null); }}>
