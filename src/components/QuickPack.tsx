@@ -9,7 +9,7 @@ import { useTheme } from './ThemeProvider';
 import { Button, Card, Field, useUI } from './ui';
 import { PackingDetails } from './PackingDetails';
 
-export default function QuickPack({ tripId, items, toggle, onSaved, saving }: { tripId: string; items: TripItem[]; toggle: (item: TripItem) => Promise<void>; onSaved: () => Promise<void>; saving: boolean }) {
+export default function QuickPack({ tripId, items, toggle, onSaved, onFinished, saving }: { tripId: string; items: TripItem[]; toggle: (item: TripItem) => Promise<void>; onSaved: () => Promise<void>; onFinished: () => void; saving: boolean }) {
   const db = useSQLiteContext(); const ui = useUI(); const { colors } = useTheme(); const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<'pack' | 'review' | null>(null); const [index, setIndex] = useState(0);
   const [requiredName, setRequiredName] = useState(''); const [busy, setBusy] = useState(false); const lock = useRef(false);
@@ -32,11 +32,11 @@ export default function QuickPack({ tripId, items, toggle, onSaved, saving }: { 
       <Field label="Missing an important item?" placeholder="Add required item, e.g. medication" value={requiredName} onChangeText={setRequiredName} maxLength={120}/>
       <Button title="Add required item" variant="secondary" disabled={!requiredName.trim() || blocked} onPress={() => run(async () => { await addRequiredItem(db, tripId, requiredName); setRequiredName(''); setAddingRequired(false); await onSaved(); })}/>
       </> : null}
-      <Button title="I am ready for this trip" disabled={blocked} onPress={review}/>
+      <Button title="Finished packing" disabled={blocked} onPress={review}/>
     </Card>
     <Modal visible={mode !== null} animationType="slide" onRequestClose={() => { if (!blocked) setMode(null); }}>
       <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 20, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20, gap: 14 }}>
-        <Text style={ui.title}>{mode === 'pack' ? 'Quick Pack' : 'Ready for your trip?'}</Text>
+        <Text style={ui.title}>{mode === 'pack' ? 'Quick Pack' : 'Finished packing?'}</Text>
         {mode === 'pack' && current ? <Card style={{ gap: 12 }}>
           <Text style={ui.muted}>{index + 1} / {items.length} · {current.category_name}</Text><Text style={ui.title}>{current.name}</Text>
           <PackingDetails quantity={current.quantity} fillPercent={current.fill_percent}/>
@@ -46,10 +46,11 @@ export default function QuickPack({ tripId, items, toggle, onSaved, saving }: { 
           <View style={{ flexDirection: 'row', gap: 8 }}><Button title="Previous" disabled={index === 0 || blocked} onPress={() => setIndex(index - 1)}/><Button title={index + 1 < items.length ? 'Next / not yet' : 'Review packing'} disabled={blocked} onPress={() => index + 1 < items.length ? setIndex(index + 1) : review()}/></View>
         </Card> : null}
         {mode === 'review' ? <>
-          <Text style={ui.muted}>{missing.length ? `${missing.length} item(s) still unpacked. Check them off here. Optional items can be left behind.` : 'Everything is packed. Confirm when you are ready.'}</Text>
+          <Text style={ui.muted}>{missing.length ? `${missing.length} item(s) still unpacked. Check them off here. Optional items can be left behind.` : 'Everything is packed. Confirm to open your journal.'}</Text>
           {items.filter(item => reviewIds.includes(item.id) || !item.is_packed).map(item => <Pressable key={item.id} accessibilityRole="checkbox" accessibilityState={{ checked: !!item.is_packed, disabled: blocked }} disabled={blocked} onPress={() => run(() => toggle(item))}><Card><Text style={ui.label}>{item.is_packed ? '✓' : '□'} {item.name}{item.is_essential ? ' — Required' : ''}</Text><PackingDetails quantity={item.quantity} fillPercent={item.fill_percent}/></Card></Pressable>)}
           {required.length ? <Text style={ui.label}>Ready is locked until these required items are packed: {required.map(item => item.name).join(', ')}.</Text> : null}
-          <Button title={required.length ? 'Pack required items first' : missing.length ? 'Ready — leave optional items unpacked' : 'Ready'} disabled={blocked || required.length > 0} onPress={() => run(async () => { await markTripReady(db, tripId); playFeedback('success'); await onSaved(); setMode(null); Alert.alert('Ready for your trip', 'Your checklist is saved. You can stay here and make changes.'); })}/>
+          <Button title={required.length ? 'Pack required items first' : 'Finished'} disabled={blocked || required.length > 0} onPress={() => run(async () => { await markTripReady(db, tripId); playFeedback('success'); await onSaved(); setMode(null); onFinished(); })}/>
+          <Button title="Redo" variant="secondary" disabled={blocked} onPress={() => { setIndex(0); setMode(items.length ? 'pack' : null); }}/>
         </> : null}
         <Button title="Back to checklist" variant="secondary" disabled={blocked} onPress={() => setMode(null)}/>
       </ScrollView>

@@ -16,7 +16,7 @@ export function localDate(date: Date) {
 }
 export async function scheduleTrip(db: SQLiteDatabase, id: string, date: Date) {
   if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now()) throw new Error('Choose a future departure date and time.');
-  const result = await db.runAsync("UPDATE trips SET scheduled_at=?,start_date=?,ready_at=NULL,status='active',end_date=NULL WHERE id=?", date.toISOString(), localDate(date), id);
+  const result = await db.runAsync("UPDATE trips SET scheduled_at=?,start_date=?,ready_at=CASE WHEN status='completed' THEN NULL ELSE ready_at END,status='active',end_date=NULL WHERE id=?", date.toISOString(), localDate(date), id);
   if (!result.changes) throw new Error('Trip no longer exists.');
 }
 export function listReminders(db: SQLiteDatabase, tripId: string) {
@@ -29,6 +29,10 @@ export async function markTripReady(db: SQLiteDatabase, id: string) {
     const result = await db.runAsync('UPDATE trips SET ready_at=? WHERE id=?', new Date().toISOString(), id);
     if (!result.changes) throw new Error('Trip no longer exists.');
   });
+}
+export async function reopenPacking(db: SQLiteDatabase, id: string) {
+  const result = await db.runAsync("UPDATE trips SET ready_at=NULL WHERE id=? AND status='active'", id);
+  if (!result.changes) throw new Error('Only an active trip can return to packing.');
 }
 export async function setImportant(db: SQLiteDatabase, tripId: string, itemId: string, important: boolean) {
   await db.withTransactionAsync(async () => {

@@ -442,6 +442,10 @@ test('readiness rejects missing required gear, permits optional omissions and re
   await repo.setTripItemPacked(db, item.id, true);
   await planning.markTripReady(db, id);
   assert.ok((await repo.getTrip(db, id)).ready_at);
+  await planning.reopenPacking(db, id);
+  assert.equal((await repo.getTrip(db, id)).ready_at, null);
+  assert.equal((await repo.listTripItems(db, id))[0].is_packed, 1);
+  await planning.markTripReady(db, id);
   await repo.setTripItemPacked(db, item.id, false);
   assert.equal((await repo.getTrip(db, id)).ready_at, null);
   await planning.setImportant(db, id, item.id, false);
@@ -464,6 +468,9 @@ test('reminder presets use local calendar days and clamp one-month offsets', asy
   await planning.scheduleTrip(db, id, departure);
   assert.equal((await repo.getTrip(db, id)).scheduled_at, departure.toISOString());
   assert.equal((await repo.getTrip(db, id)).status, 'active');
+  await planning.markTripReady(db, id);
+  await planning.scheduleTrip(db, id, new Date(departure.getTime() + 3600000));
+  assert.ok((await repo.getTrip(db, id)).ready_at, 'changing the date does not erase finished packing');
   await assert.rejects(planning.scheduleTrip(db, id, new Date(0)), /future/);
 });
 

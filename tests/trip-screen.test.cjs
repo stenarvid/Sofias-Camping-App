@@ -6,7 +6,7 @@ const ts = require('typescript');
 
 // Run the actual screen callbacks with controlled asynchronous storage and hooks.
 // Native rendering is stubbed; these tests cover state/data races, not appearance.
-function screenHarness() {
+function screenHarness({ ready = false, scheduledAt = null } = {}) {
   const slots = []; let cursor = 0; let focus; let alertButtons;
   let storedPacked = 0; let writes = 0; let finishWrite;
   const item = () => ({ id: 'part', trip_id: 'trip', name: 'Water', parent_item_id: null, category_name: 'Water', category_icon: 'water-outline', is_packed: storedPacked, is_essential: 0 });
@@ -18,7 +18,7 @@ function screenHarness() {
   };
   const jsx = (type, props) => ({ type, props });
   const repository = {
-    getTrip: async () => ({ id: 'trip', name: 'Weekend', status: 'active', start_date: '2026-09-23', journal_text: 'Saved text', rating: 2 }),
+    getTrip: async () => ({ id: 'trip', name: 'Weekend', status: 'active', start_date: '2026-09-23', scheduled_at: scheduledAt, ready_at: ready ? new Date().toISOString() : null, journal_text: 'Saved text', rating: 2 }),
     listTripItems: async () => [item()], listTripPhotos: async () => [],
     addTripPhoto: async () => {}, resetTripChecklist: async () => { storedPacked = 0; },
     setTripItemPacked: async (_, id, packed) => { writes++; await new Promise(resolve => { finishWrite = resolve; }); storedPacked = packed ? 1 : 0; },
@@ -36,6 +36,7 @@ function screenHarness() {
     '@/src/lib/photos': { persistPhoto: uri => uri },
     '@/src/components/ThemeProvider': { useTheme: () => ({ colors: {} }) },
     '@/src/lib/itemTree': { roots: items => items, descendants: () => [] },
+    '@/src/db/planning': { localDate: date => date.toISOString().slice(0, 10), reopenPacking: async () => {} },
     '@/src/components/QuickPack': { default: 'QuickPack', __esModule: true },
     '@/src/components/TripSchedule': { default: 'TripSchedule', __esModule: true },
     '@/src/lib/feedback': { playFeedback: () => {} },
@@ -43,6 +44,7 @@ function screenHarness() {
     '@/src/components/TripMemories': { default: 'TripMemories', __esModule: true },
     '@/src/components/TripKitPicker': { default: 'TripKitPicker', __esModule: true },
     '@/src/components/ItemTree': { ItemTree: 'ItemTree' },
+    '@/src/components/PackedKit': { default: 'PackedKit', __esModule: true },
   };
   const filename = path.resolve(__dirname, '../app/trips/[id].tsx');
   const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -88,15 +90,38 @@ test('rapid repeated packing taps produce one write and match the saved checkbox
 });
 
 
-test('switching trip sections preserves unsaved notes and updates the selected section', async () => {
-  const h = screenHarness(); h.render(); h.focus(); await h.flush(); h.render();
+test('switching Journal and Packed Kit preserves unsaved notes', async () => {
+  const h = screenHarness({ ready: true }); h.render(); h.focus(); await h.flush(); h.render();
   const tab = label => h.find(node => node.props?.accessibilityRole === 'tab' && node.props.children?.props?.children === label);
-  assert.equal(tab('Pack').props.accessibilityState.selected, true);
+  assert.equal(tab('Journal').props.accessibilityState.selected, true);
   tab('Journal').props.onPress(); h.render();
   h.find(node => node.type === 'Field' && node.props.label === 'Notes').props.onChangeText('Keep this draft');
-  h.render(); tab('Plan').props.onPress(); h.render();
-  assert.equal(tab('Plan').props.accessibilityState.selected, true);
-  assert.equal(h.find(node => node.type === 'TripMemories').props.section, 'plan');
+  h.render(); tab('Packed Kit').props.onPress(); h.render();
+  assert.equal(tab('Packed Kit').props.accessibilityState.selected, true);
   tab('Journal').props.onPress(); h.render();
   assert.equal(h.find(node => node.type === 'Field' && node.props.label === 'Notes').props.value, 'Keep this draft');
+});
+
+test('future trips open in Plan and keep Journal hidden until packing is confirmed', async () => {
+  const h = screenHarness({ scheduledAt: new Date(Date.now() + 86400000).toISOString() });
+  h.render(); h.focus(); await h.flush(); h.render();
+  const tab = label => h.find(node => node.props?.accessibilityRole === 'tab' && node.props.children?.props?.children === label);
+  assert.equal(tab('Plan').props.accessibilityState.selected, true);
+  assert.ok(!tab('Journal'));
+  assert.ok(!tab('Packed Kit'));
+  tab('Pack').props.onPress(); h.render();
+  assert.equal(tab('Pack').props.accessibilityState.selected, true);
+  assert.equal(h.find(node => node.type === 'QuickPack').props.onFinished instanceof Function, true);
+});
+
+test('finished packing shows Journal and Packed Kit categories instead of Plan and Pack', async () => {
+  const h = screenHarness({ ready: true, scheduledAt: new Date(Date.now() + 86400000).toISOString() });
+  h.render(); h.focus(); await h.flush(); h.render();
+  const tab = label => h.find(node => node.props?.accessibilityRole === 'tab' && node.props.children?.props?.children === label);
+  assert.equal(tab('Journal').props.accessibilityState.selected, true);
+  assert.ok(!tab('Plan'));
+  assert.ok(!tab('Pack'));
+  tab('Packed Kit').props.onPress(); h.render();
+  assert.equal(tab('Packed Kit').props.accessibilityState.selected, true);
+  assert.equal(h.find(node => node.type === 'PackedKit').props.items.length, 1);
 });

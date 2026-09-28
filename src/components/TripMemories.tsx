@@ -41,6 +41,7 @@ export default function TripMemories({ section = 'memories' }: { section?: 'plan
   }, [db, id]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   const [editingPin, setEditingPin] = useState(false);
+  const [placeOpen, setPlaceOpen] = useState(false);
   const [pinSticker, setPinSticker] = useState('');
   const [pinColor, setPinColor] = useState('');
   const [placeName, setPlaceName] = useState('');
@@ -80,7 +81,8 @@ export default function TripMemories({ section = 'memories' }: { section?: 'plan
   if (error) return <View style={{ gap: 12 }}><Text style={ui.muted}>{error}</Text><Button title="Try again" onPress={load}/></View>;
   if (!journal) return <View style={{ gap: 12 }}><Text style={ui.muted}>{loaded ? 'This journal no longer exists.' : 'Loading your memories…'}</Text></View>;
   return <View style={{ gap: 12 }}>
-    <View style={{ display: section === 'plan' ? 'flex' : 'none', gap: 12 }}>
+    {section === 'memories' ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: placeOpen }} onPress={() => setPlaceOpen(!placeOpen)} style={[ui.row, { paddingVertical: 12 }]}><Ionicons name="location-outline" size={21} color={colors.primary}/><Text style={[ui.cardTitle, { flex: 1 }]}>{journal.place_name || 'Place & map'}</Text><Ionicons name={placeOpen ? 'chevron-up' : 'chevron-down'} size={20} color={colors.muted}/></Pressable> : null}
+    <View style={{ display: section === 'plan' || placeOpen ? 'flex' : 'none', gap: 12 }}>
     <Card style={{ backgroundColor: colors.yellow, borderColor: colors.yellowBorder }}><View style={ui.row}><Ionicons name="location-outline" size={24} color={colors.yellowInk}/><View style={{ flex: 1 }}><Text style={ui.cardTitle}>{journal.place_name || 'A little spot to remember'}</Text><Text style={ui.muted}>{journal.latitude != null && journal.longitude != null ? `${journal.latitude.toFixed(4)}, ${journal.longitude.toFixed(4)}` : 'No map pin yet'}</Text></View></View></Card>
     <TripLocation trip={journal} onSaved={load}/>
     <TripWeather latitude={journal.latitude} longitude={journal.longitude}/>

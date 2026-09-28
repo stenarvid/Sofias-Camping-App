@@ -1,5 +1,6 @@
 import QuickPack from '@/src/components/QuickPack';
 import TripSchedule from '@/src/components/TripSchedule';
+import { localDate, reopenPacking } from '@/src/db/planning';
 import { playFeedback } from '@/src/lib/feedback';
 import { cancelTripReminders } from '@/src/lib/reminders';
 import { useCallback, useMemo, useRef, useState } from 'react';
@@ -17,6 +18,7 @@ import { descendants, roots } from '@/src/lib/itemTree';
 import TripMemories from '@/src/components/TripMemories';
 import TripKitPicker from '@/src/components/TripKitPicker';
 import { ItemTree } from '@/src/components/ItemTree';
+import PackedKit from '@/src/components/PackedKit';
 
 type Filter='all'|'unpacked'|'essential';
 
@@ -24,10 +26,10 @@ export default function TripScreen(){
   const { colors } = useTheme();
   const ui = useUI();
 
- const{id}=useLocalSearchParams<{id:string}>();const db=useSQLiteContext();const[trip,setTrip]=useState<Trip|null>(null);const[items,setItems]=useState<TripItem[]>([]);const[photos,setPhotos]=useState<TripPhoto[]>([]);const[open,setOpen]=useState<Record<string,boolean>>({});const[filter,setFilter]=useState<Filter>('all');const[journal,setJournal]=useState('');const[rating,setRating]=useState<number|null>(null);
- const [section, setSection] = useState<'plan' | 'pack' | 'memories' | null>(null);
+ const{id,section:sectionParam}=useLocalSearchParams<{id:string;section?:string}>();const db=useSQLiteContext();const[trip,setTrip]=useState<Trip|null>(null);const[items,setItems]=useState<TripItem[]>([]);const[photos,setPhotos]=useState<TripPhoto[]>([]);const[open,setOpen]=useState<Record<string,boolean>>({});const[filter,setFilter]=useState<Filter>('all');const[journal,setJournal]=useState('');const[rating,setRating]=useState<number|null>(null);
+ const [section, setSection] = useState<'plan' | 'pack' | 'memories' | 'kit' | null>(sectionParam === 'plan' || sectionParam === 'editDate' ? 'plan' : null);
  const [notesOpen, setNotesOpen] = useState(false);
- const [optionsOpen, setOptionsOpen] = useState(false);
+ const [optionsOpen, setOptionsOpen] = useState(sectionParam === 'editDate');
  const journalLoadedFor = useRef<string | null>(null);
  const packingBusy = useRef(false);
  const [packingSaving, setPackingSaving] = useState(false);
@@ -51,16 +53,19 @@ export default function TripScreen(){
  const shareJournal=async()=>{if(!trip)return;const stars=rating?`\nRating: ${'★'.repeat(rating)}${'☆'.repeat(5-rating)}`:'';await Share.share({message:`🏕️ ${trip.name}\n${trip.start_date}${trip.end_date?` – ${trip.end_date}`:''}\nKit: ${trip.kit_name||'—'}${stars}\n\n${journal||'No journal notes yet.'}`})};
  const remove=()=>Alert.alert('Delete trip?','This removes the trip journal and checklist.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{await cancelTripReminders(db,id);await deleteTrip(db,id);router.back()}}]);
  if(!trip)return <Screen><Text style={ui.muted}>Loading trip…</Text></Screen>;
- const activeSection = section ?? (trip.status === 'completed' ? 'memories' : 'pack');
+ const packingFinished = trip.status === 'completed' || !!trip.ready_at;
+ const upcoming = trip.status !== 'completed' && (trip.scheduled_at ? new Date(trip.scheduled_at).getTime() > Date.now() : trip.start_date > localDate(new Date()));
+ const activeSection = packingFinished ? (section === 'kit' ? 'kit' : 'memories') : section === 'plan' || section === 'pack' ? section : upcoming ? 'plan' : 'pack';
  return <Screen>
-  <View style={{gap:6}}><Text style={{fontSize:27,fontWeight:'800',color:colors.text}}>{trip.name}</Text><Text style={ui.muted}>{trip.start_date}{trip.kit_name ? ' ? '+trip.kit_name : ''} ? {trip.status === 'completed' ? 'Completed' : trip.ready_at ? 'Ready to go' : packed+'/'+items.length+' packed'}</Text></View>
+  <View style={{gap:6}}><Text style={{fontSize:27,fontWeight:'800',color:colors.text}}>{trip.name}</Text><Text style={ui.muted}>{trip.scheduled_at ? new Date(trip.scheduled_at).toLocaleString() : trip.start_date}{trip.kit_name ? ` · ${trip.kit_name}` : ''} · {trip.status === 'completed' ? 'Completed' : trip.ready_at ? 'Packing finished' : `${packed}/${items.length} packed`}</Text></View>
   <View accessibilityRole="tablist" style={{flexDirection:'row',backgroundColor:colors.primarySoft,borderRadius:16,padding:4,gap:4}}>
-    {(['plan','pack','memories'] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{selected:activeSection===value}} onPress={()=>{playFeedback();setSection(value)}} style={{flex:1,minHeight:48,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:activeSection===value?colors.card:'transparent'}}><Text style={{color:activeSection===value?colors.primary:colors.muted,fontWeight:'700'}}>{value==='plan'?'Plan':value==='pack'?'Pack':'Journal'}</Text></Pressable>)}
+    {(packingFinished ? ['memories','kit'] as const : ['plan','pack'] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{selected:activeSection===value}} onPress={()=>{playFeedback();setSection(value)}} style={{flex:1,minHeight:48,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:activeSection===value?colors.card:'transparent'}}><Text style={{color:activeSection===value?colors.primary:colors.muted,fontWeight:'700'}}>{value==='plan'?'Plan':value==='pack'?'Pack':value==='kit'?'Packed Kit':'Journal'}</Text></Pressable>)}
   </View>
-  <View style={{display:activeSection==='plan'?'flex':'none',gap:12}}><TripSchedule trip={trip} onSaved={load}/></View>
-  <View style={{display:activeSection==='pack'?'none':'flex'}}><TripMemories section={activeSection==='plan'?'plan':'memories'}/></View>
+  {!packingFinished ? <View style={{display:activeSection==='plan'?'flex':'none',gap:12}}><TripSchedule trip={trip} onSaved={load}/></View> : null}
+  <View style={{display:activeSection==='plan'||activeSection==='memories'?'flex':'none'}}><TripMemories section={activeSection==='plan'?'plan':'memories'}/></View>
+  {packingFinished && activeSection === 'kit' ? <PackedKit items={items} kitName={trip.kit_name} onRedo={trip.status === 'active' ? () => Alert.alert('Redo packing?', 'Your checked items will stay checked, and you can review the checklist again.', [{text:'Cancel',style:'cancel'}, {text:'Redo',onPress:async()=>{try{await reopenPacking(db,id);await load();setSection('pack')}catch{Alert.alert('Could not reopen packing','Please try again.')}}}]) : undefined}/> : null}
   <View style={{display:activeSection==='pack'?'flex':'none',gap:12}}>
-  <QuickPack tripId={id} items={items} toggle={toggle} onSaved={load} saving={packingSaving}/>
+  <QuickPack tripId={id} items={items} toggle={toggle} onSaved={load} onFinished={() => setSection('memories')} saving={packingSaving}/>
   {!trip.kit_id && !items.length ? <TripKitPicker trip={trip} onSaved={load}/> : null}
   {items.length || trip.kit_id ? <View style={{gap:12}}><Card><View style={ui.row}><View style={{flex:1}}><Text style={ui.cardTitle}>{packed}/{items.length} packed</Text><Text style={[ui.muted,{color:essentialMissing?colors.warning:colors.muted}]}>{essentialMissing?`⚠️ ${essentialMissing} essential missing`:'All essentials packed ✓'}</Text></View><Pressable disabled={packingSaving} onPress={reset}><Ionicons name="refresh-outline" size={24} color={colors.primary}/></Pressable></View></Card>
   <View style={{flexDirection:'row',gap:8}}>{(['all','unpacked','essential'] as Filter[]).map(f=><Pressable key={f} onPress={()=>setFilter(f)} style={{paddingHorizontal:13,paddingVertical:9,borderRadius:20,backgroundColor:filter===f?colors.primary:colors.card,borderWidth:1,borderColor:filter===f?colors.primary:colors.border}}><Text style={{fontWeight:'700',color:filter===f?colors.white:colors.text,textTransform:'capitalize'}}>{f}</Text></Pressable>)}</View>
@@ -86,7 +91,8 @@ export default function TripScreen(){
   </View></View>
   <Pressable accessibilityRole="button" accessibilityState={{expanded:optionsOpen}} onPress={()=>setOptionsOpen(!optionsOpen)} style={[ui.row,{paddingVertical:14}]}><Text style={[ui.muted,{flex:1}]}>Trip options</Text><Ionicons name={optionsOpen?'chevron-up':'chevron-down'} size={20} color={colors.muted}/></Pressable>
   <View style={{display:optionsOpen?'flex':'none',gap:12}}>
-  {trip.status==='active'?<Button title="Finish trip" variant={essentialMissing?'secondary':'primary'} icon="checkmark-circle-outline" onPress={finish}/>:<Card><Text style={ui.cardTitle}>Trip completed ✓</Text><Text style={ui.muted}>You can still edit and share the journal.</Text></Card>}
+  {packingFinished && trip.status === 'active' ? <TripSchedule trip={trip} onSaved={load}/> : null}
+  {trip.status==='active' && trip.ready_at ? <Button title="Finish trip" variant={essentialMissing?'secondary':'primary'} icon="checkmark-circle-outline" onPress={finish}/> : trip.status==='completed' ? <Card><Text style={ui.cardTitle}>Trip completed ✓</Text><Text style={ui.muted}>You can still edit and share the journal.</Text></Card> : null}
   <Button title="Delete trip" variant="danger" icon="trash-outline" onPress={remove}/>
   </View>
  </Screen>
