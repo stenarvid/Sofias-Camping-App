@@ -1,6 +1,6 @@
 import TripList from './TripList';
 import { useCallback, useRef, useState } from 'react';
-import { Alert, Image, Pressable, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -12,13 +12,17 @@ import { listTrips } from '@/src/db/repository';
 import { createJournal } from '@/src/db/journals';
 import type { Journal } from '@/src/types/models';
 import { useTheme } from '@/src/components/ThemeProvider';
+import { SettingsButton } from '@/src/components/SettingsButton';
 
-export default function JournalScreen({ active = true }: { active?: boolean }) {
+export default function JournalScreen({ active = true, mapOnly = false }: { active?: boolean; mapOnly?: boolean }) {
   const { colors } = useTheme();
   const ui = useUI();
 
   const db = useSQLiteContext();
   const [journals, setJournals] = useState<Journal[]>([]);
+  const [search, setSearch] = useState('');
+  const [focusedTripId, setFocusedTripId] = useState<string | null>(null);
+  const scroll = useRef<ScrollView>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -44,13 +48,16 @@ export default function JournalScreen({ active = true }: { active?: boolean }) {
     } catch (error) { Alert.alert('Could not create journal', error instanceof Error ? error.message : 'Please try again.'); }
     finally { savingRef.current = false; setSaving(false); }
   };
+  const query = search.trim().toLocaleLowerCase();
+  const visibleTrips = query ? journals.filter(trip => `${trip.title} ${trip.place_name}`.toLocaleLowerCase().includes(query)) : journals;
 
-  return <Screen>
-    <Title subtitle="Your places, packing lists and memories together.">Trips</Title>
-    <Button title="Start a trip" icon="add" onPress={() => router.push('/trips/new')}/>
-    {loaded ? <JournalMap active={active} journals={journals.filter(trip => trip.latitude != null && trip.longitude != null)} draft={draft} draftSticker={pinSticker} draftColor={pinColor} onPlace={coordinate => { if (!savingRef.current) { if (!draft) setPinOpen(true); setDraft(coordinate); } }} onOpen={id => router.push(`/trips/${id}`)} /> : <Card><Text style={ui.muted}>Loading your places…</Text></Card>}
-    <Text style={ui.muted}>Tap the map to place a pin, then hold and drag it to your spot. Tap a saved pin to open its trip.</Text>
+  return <Screen scrollRef={scroll}>
+    {!mapOnly ? <><View style={ui.row}><View style={{ flex: 1 }}><Title subtitle="Plan, pack and remember your trips.">Trips</Title></View><SettingsButton/></View>
+    <View style={{ flexDirection: 'row', gap: 8 }}><View style={{ flex: 1 }}><Button title="Start a trip" icon="add" onPress={() => router.push('/trips/new')}/></View><View style={{ flex: 1 }}><Button title="Show map" icon="map-outline" variant="secondary" onPress={() => router.push('/trips/map')}/></View></View></> : null}
     {error ? <Card><Text style={ui.muted}>{error}</Text><Button title="Try again" onPress={load} /></Card> : null}
+    {mapOnly ? <>
+    {loaded ? <JournalMap active={active} journals={journals.filter(trip => trip.latitude != null && trip.longitude != null)} focusTripId={focusedTripId} draft={draft} draftSticker={pinSticker} draftColor={pinColor} onPlace={coordinate => { if (!savingRef.current) { if (!draft) setPinOpen(true); setDraft(coordinate); } }} onOpen={id => router.push(`/trips/${id}`)} /> : <Card><Text style={ui.muted}>Loading your places…</Text></Card>}
+    <Text style={ui.muted}>Tap the map to place a pin, then hold and drag it to your spot. Tap a saved pin to open its trip.</Text>
     {draft ? <Card style={{ backgroundColor: colors.yellow, borderColor: colors.yellowBorder, gap: 12 }}>
       <Text style={ui.cardTitle}>A new place, a new story</Text>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: pinOpen }} onPress={() => setPinOpen(open => !open)} style={[ui.row, { minHeight: 44 }]}><Text style={[ui.cardTitle, { flex: 1 }]}>Pin sticker &amp; color</Text><Ionicons name={pinOpen ? 'chevron-up' : 'chevron-down'} size={22} color={colors.primary}/></Pressable>
@@ -60,6 +67,11 @@ export default function JournalScreen({ active = true }: { active?: boolean }) {
       <Button title={saving ? 'Creating…' : 'Create trip'} icon="book-outline" disabled={saving || !title.trim()} onPress={create} />
       <Button title="Cancel" variant="secondary" disabled={saving} onPress={() => { setDraft(null); setTitle(''); setPinSticker(''); setPinColor(''); setPlaceName(''); }} />
     </Card> : null}
-    <TripList trips={journals}/>
+    <Field label="Search trips" placeholder="Trip name or place" value={search} onChangeText={setSearch}/>
+    {loaded ? query && !visibleTrips.length ? <Text style={ui.muted}>No trips match your search.</Text> : <><Text style={ui.cardTitle}>Trips below the map</Text><TripList trips={visibleTrips} onSelectTrip={trip => { if (trip.latitude != null && trip.longitude != null) { setFocusedTripId(trip.id); scroll.current?.scrollTo({ y: 0, animated: true }); } else router.push(`/trips/${trip.id}`); }}/></> : null}
+    </> : <>
+      <Field label="Search trips" placeholder="Trip name or place" value={search} onChangeText={setSearch}/>
+      {loaded ? query && !visibleTrips.length ? <Text style={ui.muted}>No trips match your search.</Text> : <TripList trips={visibleTrips}/> : <Card><Text style={ui.muted}>Loading trips…</Text></Card>}
+    </>}
   </Screen>;
 }

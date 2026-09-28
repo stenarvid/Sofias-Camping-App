@@ -32,11 +32,11 @@ export default function QuickPack({ tripId, items, toggle, onSaved, onFinished, 
       <Field label="Missing an important item?" placeholder="Add required item, e.g. medication" value={requiredName} onChangeText={setRequiredName} maxLength={120}/>
       <Button title="Add required item" variant="secondary" disabled={!requiredName.trim() || blocked} onPress={() => run(async () => { await addRequiredItem(db, tripId, requiredName); setRequiredName(''); setAddingRequired(false); await onSaved(); })}/>
       </> : null}
-      <Button title="Finished packing" disabled={blocked} onPress={review}/>
+      <Button title="Packing complete" disabled={blocked} onPress={review}/>
     </Card>
     <Modal visible={mode !== null} animationType="slide" onRequestClose={() => { if (!blocked) setMode(null); }}>
       <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 20, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20, gap: 14 }}>
-        <Text style={ui.title}>{mode === 'pack' ? 'Quick Pack' : 'Finished packing?'}</Text>
+        <Text style={ui.title}>{mode === 'pack' ? 'Quick Pack' : 'Packing complete?'}</Text>
         {mode === 'pack' && current ? <Card style={{ gap: 12 }}>
           <Text style={ui.muted}>{index + 1} / {items.length} · {current.category_name}</Text><Text style={ui.title}>{current.name}</Text>
           <PackingDetails quantity={current.quantity} fillPercent={current.fill_percent}/>

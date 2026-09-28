@@ -1,16 +1,16 @@
 import { playFeedback } from '@/src/lib/feedback';
 import type { Palette } from '@/src/lib/theme';
-import { PropsWithChildren } from 'react';
+import { PropsWithChildren, type Ref } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/src/components/ThemeProvider';
 
-export function Screen({ children, scroll = true }: PropsWithChildren<{ scroll?: boolean }>) {
+export function Screen({ children, scroll = true, scrollRef }: PropsWithChildren<{ scroll?: boolean; scrollRef?: Ref<ScrollView> }>) {
   const { colors } = useTheme();
   const styles = getStyles(colors);
 
   if (!scroll) return <View style={styles.screen}>{children}</View>;
-  return <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
+  return <ScrollView ref={scrollRef} style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
 }
 
 export function Title({ children, subtitle }: PropsWithChildren<{ subtitle?: string }>) {

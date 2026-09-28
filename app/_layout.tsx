@@ -20,10 +20,12 @@ function ThemedNavigation() {
         <Stack.Screen name="kits/new" options={{ title: 'Create kit' }} />
         <Stack.Screen name="kits/[id]" options={{ title: 'Edit kit' }} />
         <Stack.Screen name="trips/new" options={{ title: 'Start trip' }} />
+        <Stack.Screen name="trips/map" options={{ title: 'Trip map' }} />
         <Stack.Screen name="trips/[id]" options={{ title: 'Trip' }} />
         <Stack.Screen name="recipes/new" options={{ title: 'Add recipe' }} />
         <Stack.Screen name="recipes/[id]" options={{ title: 'Recipe' }} />
         <Stack.Screen name="categories" options={{ title: 'Categories' }} />
+        <Stack.Screen name="preferences" options={{ title: 'Settings' }} />
         <Stack.Screen name="journals/[id]" options={{ title: 'Journal' }} />
       </Stack>
     </>

@@ -8,10 +8,10 @@ import { useTheme } from '@/src/components/ThemeProvider';
 import { Button, useUI } from './ui';
 
 type Coordinate = { latitude: number; longitude: number };
-type Props = { active?: boolean; journals: Journal[]; draft: Coordinate | null; draftSticker?: string; draftColor?: string; onPlace: (coordinate: Coordinate) => void; onOpen: (id: string) => void };
+type Props = { active?: boolean; journals: Journal[]; focusTripId?: string | null; draft: Coordinate | null; draftSticker?: string; draftColor?: string; onPlace: (coordinate: Coordinate) => void; onOpen: (id: string) => void };
 
 
-export default function JournalMap({ journals, draft, draftSticker = '', draftColor = '', active = true, onPlace, onOpen }: Props) {
+export default function JournalMap({ journals, focusTripId = null, draft, draftSticker = '', draftColor = '', active = true, onPlace, onOpen }: Props) {
   const { colors } = useTheme();
   const ui = useUI();
   const styles = createStyles(colors);
@@ -29,6 +29,9 @@ export default function JournalMap({ journals, draft, draftSticker = '', draftCo
   useEffect(() => {
     if (ready && active) web.current?.injectJavaScript('window.refreshMap && window.refreshMap();true;');
   }, [ready, active]);
+  useEffect(() => {
+    if (ready && focusTripId) web.current?.injectJavaScript('window.focusPin && window.focusPin(' + JSON.stringify(focusTripId) + ');true;');
+  }, [ready, focusTripId]);
   return <View style={{ gap: 8 }}>
     <View style={styles.container}>
       <WebView ref={web} key={attempt} source={source} originWhitelist={['*']} javaScriptEnabled scrollEnabled={false} nestedScrollEnabled onLoadStart={() => setReady(false)}

@@ -6,7 +6,7 @@ const ts = require('typescript');
 
 // Run the actual screen callbacks with controlled asynchronous storage and hooks.
 // Native rendering is stubbed; these tests cover state/data races, not appearance.
-function screenHarness({ ready = false, scheduledAt = null } = {}) {
+function screenHarness({ ready = false, scheduledAt = null, sectionParam } = {}) {
   const slots = []; let cursor = 0; let focus; let alertButtons;
   let storedPacked = 0; let writes = 0; let finishWrite;
   const item = () => ({ id: 'part', trip_id: 'trip', name: 'Water', parent_item_id: null, category_name: 'Water', category_icon: 'water-outline', is_packed: storedPacked, is_essential: 0 });
@@ -27,7 +27,7 @@ function screenHarness({ ready = false, scheduledAt = null } = {}) {
     react: hooks,
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     'react-native': { Text: 'Text', View: 'View', Pressable: 'Pressable', Image: 'Image', Alert: { alert: (_, __, buttons) => { alertButtons = buttons; } }, Share: {} },
-    'expo-router': { useLocalSearchParams: () => ({ id: 'trip' }), useFocusEffect: callback => { focus = callback; }, router: {} },
+    'expo-router': { useLocalSearchParams: () => ({ id: 'trip', section: sectionParam }), useFocusEffect: callback => { focus = callback; }, router: {} },
     'expo-sqlite': { useSQLiteContext: () => ({}) },
     'expo-image-picker': { launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: 'photo.jpg' }] }) },
     '@expo/vector-icons/Ionicons': { default: 'Icon', __esModule: true },
@@ -124,4 +124,11 @@ test('finished packing shows Journal and Packed Kit categories instead of Plan a
   tab('Packed Kit').props.onPress(); h.render();
   assert.equal(tab('Packed Kit').props.accessibilityState.selected, true);
   assert.equal(h.find(node => node.type === 'PackedKit').props.items.length, 1);
+});
+
+test('Change date opens the editor in Journal after packing is finished', async () => {
+  const h = screenHarness({ ready: true, sectionParam: 'editDate' });
+  h.render(); h.focus(); await h.flush(); h.render();
+  assert.ok(h.find(node => node.type === 'TripSchedule'));
+  assert.equal(h.find(node => node.props?.accessibilityRole === 'tab' && node.props.children?.props?.children === 'Journal').props.accessibilityState.selected, true);
 });

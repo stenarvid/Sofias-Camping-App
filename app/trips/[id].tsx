@@ -29,7 +29,8 @@ export default function TripScreen(){
  const{id,section:sectionParam}=useLocalSearchParams<{id:string;section?:string}>();const db=useSQLiteContext();const[trip,setTrip]=useState<Trip|null>(null);const[items,setItems]=useState<TripItem[]>([]);const[photos,setPhotos]=useState<TripPhoto[]>([]);const[open,setOpen]=useState<Record<string,boolean>>({});const[filter,setFilter]=useState<Filter>('all');const[journal,setJournal]=useState('');const[rating,setRating]=useState<number|null>(null);
  const [section, setSection] = useState<'plan' | 'pack' | 'memories' | 'kit' | null>(sectionParam === 'plan' || sectionParam === 'editDate' ? 'plan' : null);
  const [notesOpen, setNotesOpen] = useState(false);
- const [optionsOpen, setOptionsOpen] = useState(sectionParam === 'editDate');
+ const [optionsOpen, setOptionsOpen] = useState(false);
+ const [dateEditorOpen, setDateEditorOpen] = useState(sectionParam === 'editDate');
  const journalLoadedFor = useRef<string | null>(null);
  const packingBusy = useRef(false);
  const [packingSaving, setPackingSaving] = useState(false);
@@ -49,7 +50,7 @@ export default function TripScreen(){
  const reset=()=>Alert.alert('Reset packing list?','Everything on this trip becomes unchecked.',[{text:'Cancel',style:'cancel'},{text:'Reset',onPress:async()=>{if(packingBusy.current)return;packingBusy.current=true;setPackingSaving(true);try{await resetTripChecklist(db,id);setTrip(previous=>previous?{...previous,ready_at:null}:previous);setItems(prev=>prev.map(item=>({...item,is_packed:0})))}catch{Alert.alert('Could not reset checklist','Please try again.')}finally{packingBusy.current=false;setPackingSaving(false)}}}]);
  const addPhoto=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:.8});if(!r.canceled){const uri=persistPhoto(r.assets[0].uri,'journal');await addTripPhoto(db,id,uri);load()}};
  const save=async()=>{await saveJournal(db,id,journal,rating);Alert.alert('Saved','Journal updated.')};
- const finish=()=>Alert.alert('Finish this trip?',essentialMissing?`You still have ${essentialMissing} essential item${essentialMissing===1?'':'s'} unchecked.`:'Your journal and checklist will stay in your trip history.',[{text:'Cancel',style:'cancel'},{text:'Finish',onPress:async()=>{await saveJournal(db,id,journal,rating);await cancelTripReminders(db,id);await completeTrip(db,id);load()}}]);
+ const finish=()=>Alert.alert('End this trip?',essentialMissing?`You still have ${essentialMissing} essential item${essentialMissing===1?'':'s'} unchecked.`:'Your journal and checklist will stay in your trip history.',[{text:'Cancel',style:'cancel'},{text:'End trip',onPress:async()=>{await saveJournal(db,id,journal,rating);await cancelTripReminders(db,id);await completeTrip(db,id);load()}}]);
  const shareJournal=async()=>{if(!trip)return;const stars=rating?`\nRating: ${'★'.repeat(rating)}${'☆'.repeat(5-rating)}`:'';await Share.share({message:`🏕️ ${trip.name}\n${trip.start_date}${trip.end_date?` – ${trip.end_date}`:''}\nKit: ${trip.kit_name||'—'}${stars}\n\n${journal||'No journal notes yet.'}`})};
  const remove=()=>Alert.alert('Delete trip?','This removes the trip journal and checklist.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{await cancelTripReminders(db,id);await deleteTrip(db,id);router.back()}}]);
  if(!trip)return <Screen><Text style={ui.muted}>Loading trip…</Text></Screen>;
@@ -57,11 +58,12 @@ export default function TripScreen(){
  const upcoming = trip.status !== 'completed' && (trip.scheduled_at ? new Date(trip.scheduled_at).getTime() > Date.now() : trip.start_date > localDate(new Date()));
  const activeSection = packingFinished ? (section === 'kit' ? 'kit' : 'memories') : section === 'plan' || section === 'pack' ? section : upcoming ? 'plan' : 'pack';
  return <Screen>
-  <View style={{gap:6}}><Text style={{fontSize:27,fontWeight:'800',color:colors.text}}>{trip.name}</Text><Text style={ui.muted}>{trip.scheduled_at ? new Date(trip.scheduled_at).toLocaleString() : trip.start_date}{trip.kit_name ? ` · ${trip.kit_name}` : ''} · {trip.status === 'completed' ? 'Completed' : trip.ready_at ? 'Packing finished' : `${packed}/${items.length} packed`}</Text></View>
+  <View style={{gap:6}}><Text style={{fontSize:27,fontWeight:'800',color:colors.text}}>{trip.name}</Text><Text style={ui.muted}>{trip.scheduled_at ? new Date(trip.scheduled_at).toLocaleString() : trip.start_date}{trip.kit_name ? ` · ${trip.kit_name}` : ''} · {trip.status === 'completed' ? 'Ended' : trip.ready_at ? 'Packing complete' : `${packed}/${items.length} packed`}</Text></View>
   <View accessibilityRole="tablist" style={{flexDirection:'row',backgroundColor:colors.primarySoft,borderRadius:16,padding:4,gap:4}}>
     {(packingFinished ? ['memories','kit'] as const : ['plan','pack'] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{selected:activeSection===value}} onPress={()=>{playFeedback();setSection(value)}} style={{flex:1,minHeight:48,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:activeSection===value?colors.card:'transparent'}}><Text style={{color:activeSection===value?colors.primary:colors.muted,fontWeight:'700'}}>{value==='plan'?'Plan':value==='pack'?'Pack':value==='kit'?'Packed Kit':'Journal'}</Text></Pressable>)}
   </View>
   {!packingFinished ? <View style={{display:activeSection==='plan'?'flex':'none',gap:12}}><TripSchedule trip={trip} onSaved={load}/></View> : null}
+  {packingFinished && trip.status === 'active' && activeSection === 'memories' && dateEditorOpen ? <View style={{gap:8}}><TripSchedule trip={trip} onSaved={load}/><Button title="Done editing date" variant="secondary" onPress={() => setDateEditorOpen(false)}/></View> : null}
   <View style={{display:activeSection==='plan'||activeSection==='memories'?'flex':'none'}}><TripMemories section={activeSection==='plan'?'plan':'memories'}/></View>
   {packingFinished && activeSection === 'kit' ? <PackedKit items={items} kitName={trip.kit_name} onRedo={trip.status === 'active' ? () => Alert.alert('Redo packing?', 'Your checked items will stay checked, and you can review the checklist again.', [{text:'Cancel',style:'cancel'}, {text:'Redo',onPress:async()=>{try{await reopenPacking(db,id);await load();setSection('pack')}catch{Alert.alert('Could not reopen packing','Please try again.')}}}]) : undefined}/> : null}
   <View style={{display:activeSection==='pack'?'flex':'none',gap:12}}>
@@ -91,8 +93,8 @@ export default function TripScreen(){
   </View></View>
   <Pressable accessibilityRole="button" accessibilityState={{expanded:optionsOpen}} onPress={()=>setOptionsOpen(!optionsOpen)} style={[ui.row,{paddingVertical:14}]}><Text style={[ui.muted,{flex:1}]}>Trip options</Text><Ionicons name={optionsOpen?'chevron-up':'chevron-down'} size={20} color={colors.muted}/></Pressable>
   <View style={{display:optionsOpen?'flex':'none',gap:12}}>
-  {packingFinished && trip.status === 'active' ? <TripSchedule trip={trip} onSaved={load}/> : null}
-  {trip.status==='active' && trip.ready_at ? <Button title="Finish trip" variant={essentialMissing?'secondary':'primary'} icon="checkmark-circle-outline" onPress={finish}/> : trip.status==='completed' ? <Card><Text style={ui.cardTitle}>Trip completed ✓</Text><Text style={ui.muted}>You can still edit and share the journal.</Text></Card> : null}
+  {packingFinished && trip.status === 'active' ? <Button title="Edit trip date & reminders" variant="secondary" onPress={() => { setSection('memories'); setDateEditorOpen(true); setOptionsOpen(false); }}/> : null}
+  {trip.status==='active' && trip.ready_at ? <Button title="End trip" variant={essentialMissing?'secondary':'primary'} icon="checkmark-circle-outline" onPress={finish}/> : trip.status==='completed' ? <Card><Text style={ui.cardTitle}>Trip ended ✓</Text><Text style={ui.muted}>You can still edit and share the journal.</Text></Card> : null}
   <Button title="Delete trip" variant="danger" icon="trash-outline" onPress={remove}/>
   </View>
  </Screen>

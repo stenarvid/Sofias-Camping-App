@@ -115,6 +115,14 @@ test('home summary matches trip history without returning inventory or completed
   assert.equal((await repo.getHomeSummary(db)).active, null);
 });
 
+test('home chooses the soonest upcoming trip over a newer active trip', async t => {
+  const { db } = await setup(t);
+  await journalRepo.createPlainTrip(db, 'Past active trip', '2026-01-01');
+  await journalRepo.createPlainTrip(db, 'Later trip', '2030-07-01');
+  const next = await journalRepo.createPlainTrip(db, 'Next trip', '2030-06-01');
+  assert.equal((await repo.getHomeSummary(db)).active.id, next);
+});
+
 test('indexed descendants preserve order, tolerate cycles and handle deeply nested gear', () => {
   const items = [
     { id: 'a', parent_item_id: 'c' },
@@ -509,7 +517,7 @@ test('map theme and sticker changes preserve viewport and reuse the draggable dr
   const html = makeJournalMapHtml(themes.spring);
   const script = html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
   const positions = [], markers = [], css = {}, messages = [];
-  const map = { setView(point) { positions.push(point); return this; }, on() {}, getCenter() {} };
+  const map = { setView(point) { positions.push(point); return this; }, flyTo(point) { positions.push(point); return this; }, invalidateSize() {}, getZoom() { return 6; }, on() {}, getCenter() {} };
   const layer = { addTo() { return this; }, on() { return this; }, clearLayers() {} };
   const L = {
     map: () => map, tileLayer: () => layer, layerGroup: () => layer, divIcon: value => value,
@@ -537,4 +545,8 @@ test('map theme and sticker changes preserve viewport and reuse the draggable dr
   assert.equal(draft.point[0], 60);
   assert.equal(css['--pin'], themes.ocean.primary);
   assert.equal(messages[0].type, 'ready');
+  window.focusPin('j1');
+  assert.equal(positions.at(-1)[0], 59);
+  assert.equal(positions.at(-1)[1], 18);
+  assert.match(markers.at(-1).options.icon.html, /focused/);
 });

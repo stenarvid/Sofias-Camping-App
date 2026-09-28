@@ -3,10 +3,12 @@ import type { Category, Kit, KitItemRow, OwnedItem, Trip, TripItem, TripPhoto } 
 import { makeId } from '@/src/lib/id';
 import { descendants, indexChildren, validateItemTree } from '@/src/lib/itemTree';
 import { validatePackingDetails } from '@/src/lib/packing';
+import { localDate } from '@/src/db/planning';
 
 export const nowIso = () => new Date().toISOString();
 
 export async function getHomeSummary(db: SQLiteDatabase) {
+  const currentTime = new Date();
   const counts = await db.getFirstAsync<{ trips: number; kits: number; items: number }>(`
     SELECT (SELECT COUNT(*) FROM trips) AS trips,
            (SELECT COUNT(*) FROM kits) AS kits,
@@ -17,8 +19,11 @@ export async function getHomeSummary(db: SQLiteDatabase) {
       (SELECT COUNT(*) FROM trip_items WHERE trip_id = t.id AND is_packed = 1) AS packed_count,
       (SELECT COUNT(*) FROM trip_items WHERE trip_id = t.id) AS total_count
     FROM trips t WHERE t.status = 'active'
-    ORDER BY t.created_at DESC LIMIT 1
-  `);
+    ORDER BY
+      CASE WHEN (t.scheduled_at IS NOT NULL AND t.scheduled_at > ?) OR (t.scheduled_at IS NULL AND t.start_date > ?) THEN 0 ELSE 1 END,
+      CASE WHEN (t.scheduled_at IS NOT NULL AND t.scheduled_at > ?) OR (t.scheduled_at IS NULL AND t.start_date > ?) THEN COALESCE(t.scheduled_at, t.start_date) END,
+      t.created_at DESC LIMIT 1
+  `, currentTime.toISOString(), localDate(currentTime), currentTime.toISOString(), localDate(currentTime));
   return { counts: counts ?? { trips: 0, kits: 0, items: 0 }, active };
 }
 

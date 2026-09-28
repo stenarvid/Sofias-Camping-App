@@ -9,7 +9,7 @@ import { ThemePicker } from '@/src/components/ThemePicker';
 import { themeNames } from '@/src/lib/theme';
 import { useTheme } from '@/src/components/ThemeProvider';
 
-export default function Settings() {
+export default function Settings({ showTitle = true }: { showTitle?: boolean }) {
   const { colors, theme } = useTheme();
   const ui = useUI();
 
@@ -27,7 +27,7 @@ export default function Settings() {
     } },
   ]);
   return <Screen>
-    <Title subtitle="A little housekeeping for your adventures.">Settings</Title>
+    {showTitle ? <Title subtitle="A little housekeeping for your adventures.">Settings</Title> : null}
     <Text style={[ui.cardTitle, { marginTop: 16 }]}>Backup & restore</Text>
     <Card style={{ padding: 0, overflow: 'hidden' }}>
       {[
