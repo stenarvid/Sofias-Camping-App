@@ -34,7 +34,7 @@ export default function Settings({
   const importAll = () =>
     Alert.alert(
       "Restore backup?",
-      "This replaces all current CampMate data on this device.",
+      "This replaces all current Uteliv data on this device.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -127,10 +127,10 @@ export default function Settings({
           <ThemePicker />
         </View>
       </Card>
-      <Text style={[ui.cardTitle, { marginTop: 12 }]}>About CampMate</Text>
+      <Text style={[ui.cardTitle, { marginTop: 12 }]}>About Uteliv</Text>
       <Card style={{ gap: 12 }}>
         <View style={ui.row}>
-          <Text style={[ui.label, { flex: 1 }]}>CampMate</Text>
+          <Text style={[ui.label, { flex: 1 }]}>Uteliv</Text>
           <Ionicons name="bonfire-outline" size={21} color={colors.muted} />
         </View>
         <View style={ui.separator} />

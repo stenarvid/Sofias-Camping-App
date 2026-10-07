@@ -628,7 +628,7 @@ test("incomplete or malformed backups cannot erase current data", async (t) => {
   badAttachments.attachments = {};
   for (const value of [
     null,
-    { app: "CampMate", version: 4, data: {} },
+    { app: "Uteliv", version: 4, data: {} },
     missingTable,
     missingJournals,
     nullRow,

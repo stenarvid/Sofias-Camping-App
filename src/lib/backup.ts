@@ -13,7 +13,7 @@ const VERSION = 8;
 
 type Attachment = { uri: string; extension: string; base64: string };
 type Backup = {
-  app: "CampMate";
+  app: "Uteliv" | "CampMate";
   version: number;
   exportedAt: string;
   data: Record<string, any[]>;
@@ -66,7 +66,7 @@ export async function createBackup(db: SQLiteDatabase) {
     }
   }
   const payload: Backup = {
-    app: "CampMate",
+    app: "Uteliv",
     version: VERSION,
     exportedAt: new Date().toISOString(),
     data,
@@ -74,7 +74,7 @@ export async function createBackup(db: SQLiteDatabase) {
   };
   const file = new File(
     Paths.cache,
-    `CampMate-backup-${new Date().toISOString().slice(0, 10)}.json`,
+    `Uteliv-backup-${new Date().toISOString().slice(0, 10)}.json`,
   );
   if (file.exists) file.delete();
   file.create();
@@ -82,7 +82,7 @@ export async function createBackup(db: SQLiteDatabase) {
   if (await Sharing.isAvailableAsync())
     await Sharing.shareAsync(file.uri, {
       mimeType: "application/json",
-      dialogTitle: "Export CampMate backup",
+      dialogTitle: "Export Uteliv backup",
     });
   return file.uri;
 }
@@ -97,13 +97,13 @@ export async function importBackup(db: SQLiteDatabase) {
   const backup = JSON.parse(await file.text()) as Backup;
   if (
     !backup ||
-    backup.app !== "CampMate" ||
+    (backup.app !== "Uteliv" && backup.app !== "CampMate") ||
     ![1, 2, 3, 4, 5, 6, 7, VERSION].includes(backup.version) ||
     !backup.data ||
     typeof backup.data !== "object" ||
     Array.isArray(backup.data)
   )
-    throw new Error("This is not a supported CampMate backup.");
+    throw new Error("This is not a supported Uteliv backup.");
   // Missing tables are not empty tables: reject truncated exports before any deletion.
   for (const table of tables) {
     const rows = backup.data[table];

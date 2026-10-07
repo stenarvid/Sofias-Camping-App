@@ -1,6 +1,6 @@
-﻿# CampMate
+﻿# Uteliv
 
-CampMate is a React Native camping companion for campers who want to organize gear, pack from reusable kits and remember their trips. Built with Expo SDK 57 and TypeScript for **Applikationsutveckling (APP), SUVNET25 — Inlämning 1**.
+Uteliv is a React Native camping companion for campers who want to organize gear, pack from reusable kits and remember their trips. Built with Expo SDK 57 and TypeScript for **Applikationsutveckling (APP), SUVNET25 — Inlämning 1**.
 
 Repository: https://github.com/stenarvid/expo-init
 

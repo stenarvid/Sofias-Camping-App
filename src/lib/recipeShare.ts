@@ -20,7 +20,7 @@ export async function shareRecipeFile(recipe: Recipe) {
     if (image.exists)
       photo = `<img alt="Recipe photo" style="max-width:100%" src="data:${image.type || "image/jpeg"};base64,${await image.base64()}">`;
   }
-  const file = new File(Paths.cache, "CampMate-recipe.html");
+  const file = new File(Paths.cache, "Uteliv-recipe.html");
   file.write(
     `<!doctype html><html><head><meta charset="utf-8"><title>${escape(recipe.title)}</title></head><body style="font-family:system-ui;max-width:720px;margin:auto;padding:24px"><h1>${escape(recipe.title)}</h1>${photo}<h2>Ingredients</h2><pre style="white-space:pre-wrap">${escape(recipe.ingredients)}</pre><h2>Instructions</h2><pre style="white-space:pre-wrap">${escape(recipe.instructions)}</pre><h2>Notes</h2><pre style="white-space:pre-wrap">${escape(recipe.notes)}</pre><p>Source: ${escape(recipe.source_url || "Personal recipe")}</p></body></html>`,
   );

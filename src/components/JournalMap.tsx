@@ -37,7 +37,7 @@ export default function JournalMap({
   // Subsequent changes cross the WebView bridge through syncMap instead.
   const [source] = useState(() => ({
     html: makeJournalMapHtml(colors),
-    baseUrl: "https://campmate.local/",
+    baseUrl: "https://uteliv.local/",
   }));
   const web = useRef<WebView>(null);
   const [ready, setReady] = useState(false);
@@ -97,11 +97,11 @@ export default function JournalMap({
           scrollEnabled={false}
           nestedScrollEnabled
           onLoadStart={() => setReady(false)}
-          userAgent="CampMate/1.0 (camping journal; ReactNativeWebView)"
+          userAgent="Uteliv/1.0 (camping journal; ReactNativeWebView)"
           onShouldStartLoadWithRequest={(request) => {
             if (
               request.url === "about:blank" ||
-              request.url.startsWith("https://campmate.local/")
+              request.url.startsWith("https://uteliv.local/")
             )
               return true;
             if (request.url === "https://www.openstreetmap.org/copyright")

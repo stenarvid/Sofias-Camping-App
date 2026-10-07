@@ -36,12 +36,12 @@ export async function addReminder(
     permission.ios?.status !== Notifications.IosAuthorizationStatus.PROVISIONAL
   )
     throw new Error(
-      "Notifications are disabled. Enable them for CampMate in your phone settings, then try again.",
+      "Notifications are disabled. Enable them for Uteliv in your phone settings, then try again.",
     );
   const id = makeId("reminder");
   const notificationId = await Notifications.scheduleNotificationAsync({
     content: {
-      title: "CampMate packing reminder",
+      title: "Uteliv packing reminder",
       body: label.trim(),
       sound: "default",
       data: { tripId, reminderId: id },

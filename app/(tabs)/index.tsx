@@ -67,7 +67,7 @@ export default function HomeScreen() {
             fontWeight: "800",
           }}
         >
-          CampMate
+          Uteliv
         </Text>
         <SettingsButton />
       </View>

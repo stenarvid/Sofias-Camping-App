@@ -36,7 +36,7 @@ export default function NotificationNavigation() {
       },
     );
     // Reconcile on launch and foreground return in case OS schedules changed
-    // while CampMate was closed.
+    // while Uteliv was closed.
     const reconcile = () => {
       void reconcileReminders(db).catch(() => {});
     };

@@ -1,17 +1,17 @@
 {
   "expo": {
-    "name": "CampMate",
-    "slug": "campmate",
+    "name": "Uteliv",
+    "slug": "uteliv",
     "version": "1.0.0",
     "orientation": "portrait",
-    "scheme": "campmate",
+    "scheme": "uteliv",
     "userInterfaceStyle": "automatic",
     "plugins": [
       "expo-router",
       [
         "expo-image-picker",
         {
-          "photosPermission": "CampMate uses your photos for gear images and camping journals.",
+          "photosPermission": "Uteliv uses your photos for gear images and camping journals.",
           "microphonePermission": false
         }
       ],
