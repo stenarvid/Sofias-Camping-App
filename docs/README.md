@@ -43,28 +43,28 @@ No account, API key or environment file is required. Dependencies are pinned in 
 
 These components are imported from `react-native`. StyleSheet and Alert are APIs and are not counted.
 
-| Component | Purpose | Example source |
-|---|---|---|
-| View | Screen layouts, cards and rows | src/components/ui.tsx |
-| Text | Headings, labels and content | src/components/ui.tsx |
-| Pressable | Buttons, checklist controls and sticker choices | src/components/PinStickerPicker.tsx |
-| TextInput | Gear names, notes and mood inputs | src/components/ui.tsx |
-| ScrollView | Scrollable screens and theme options | src/components/ui.tsx |
-| Image | Gear and journal photos | src/components/TripMemories.tsx |
-| Modal | Theme selection overlay | src/components/ThemePicker.tsx |
+| Component  | Purpose                                         | Example source                      |
+| ---------- | ----------------------------------------------- | ----------------------------------- |
+| View       | Screen layouts, cards and rows                  | src/components/ui.tsx               |
+| Text       | Headings, labels and content                    | src/components/ui.tsx               |
+| Pressable  | Buttons, checklist controls and sticker choices | src/components/PinStickerPicker.tsx |
+| TextInput  | Gear names, notes and mood inputs               | src/components/ui.tsx               |
+| ScrollView | Scrollable screens and theme options            | src/components/ui.tsx               |
+| Image      | Gear and journal photos                         | src/components/TripMemories.tsx     |
+| Modal      | Theme selection overlay                         | src/components/ThemePicker.tsx      |
 
 ## Expo SDK modules
 
-| Module | Purpose | Example source |
-|---|---|---|
-| expo-sqlite | Persist gear, trips, posts and preferences | app/_layout.tsx, src/db/migrate.ts |
-| expo-image-picker | Select photos for gear and posts | src/components/TripMemories.tsx |
-| expo-file-system | Persist photos and read/write backup files | src/lib/photos.ts, src/lib/backup.ts |
-| expo-document-picker | Select a JSON backup to restore | src/lib/backup.ts |
-| expo-sharing | Export a backup using native sharing | src/lib/backup.ts |
-| expo-status-bar | Status bar appearance | app/_layout.tsx |
-| expo-notifications | Local trip and packing reminders | src/lib/reminders.ts |
-| expo-audio | Short action feedback tones | src/components/FeedbackProvider.tsx |
+| Module               | Purpose                                    | Example source                       |
+| -------------------- | ------------------------------------------ | ------------------------------------ |
+| expo-sqlite          | Persist gear, trips, posts and preferences | app/_layout.tsx, src/db/migrate.ts   |
+| expo-image-picker    | Select photos for gear and posts           | src/components/TripMemories.tsx      |
+| expo-file-system     | Persist photos and read/write backup files | src/lib/photos.ts, src/lib/backup.ts |
+| expo-document-picker | Select a JSON backup to restore            | src/lib/backup.ts                    |
+| expo-sharing         | Export a backup using native sharing       | src/lib/backup.ts                    |
+| expo-status-bar      | Status bar appearance                      | app/_layout.tsx                      |
+| expo-notifications   | Local trip and packing reminders           | src/lib/reminders.ts                 |
+| expo-audio           | Short action feedback tones                | src/components/FeedbackProvider.tsx  |
 
 The date/time controls use the additional external package `@react-native-community/datetimepicker`. The generated WAV assets in `assets/sounds/` contain synthesized tones, not third-party recordings.
 
@@ -90,7 +90,14 @@ Kits snapshot into trips so inventory edits do not rewrite historical checklists
 
 ## Verification
 
+Source code uses the project-local Prettier dependency with its default settings.
+Run `npm run format` to apply formatting or `npm run format:check` to check it
+without changing files. No global Prettier installation is required; `npm ci`
+installs the pinned version. Generated files and local tooling are excluded in
+`.prettierignore`.
+
 ```sh
+npm run format:check
 npm run typecheck
 npm test
 npx expo export --platform android --output-dir .expo/submission-check --max-workers 2
@@ -100,7 +107,7 @@ Tests cover hierarchy, snapshots, quantities/fill targets, backups, journal migr
 
 For the new features, rehearse on a device: schedule a custom reminder a few minutes ahead and tap the delivered notification; mark a Quick Pack item required and confirm Ready stays disabled until it is packed; check an optional item directly in the review popup; toggle action sounds; save/import a recipe and share its photo file. Restore a backup and explicitly re-enable a future reminder. Notification delivery and audible playback still require this device check.
 
-See [docs/PRESENTATION.md](docs/PRESENTATION.md) for the manual device checklist and a roughly 12-minute presentation outline.
+For the project flow and explanations of the harder code, see [docs/KODFLODE.md](docs/KODFLODE.md).
 
 ## AI assistance and reflection
 

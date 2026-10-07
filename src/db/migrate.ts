@@ -1,22 +1,24 @@
-import type { SQLiteDatabase } from 'expo-sqlite';
-import { makeId } from '@/src/lib/id';
-import { mergeLegacyJournals } from './mergeJournals';
+import type { SQLiteDatabase } from "expo-sqlite";
+import { makeId } from "@/src/lib/id";
+import { mergeLegacyJournals } from "./mergeJournals";
 
 const defaults = [
-  ['Cooking', 'restaurant-outline'],
-  ['Sleep', 'bed-outline'],
-  ['Clothing', 'shirt-outline'],
-  ['Shelter', 'home-outline'],
-  ['Fire', 'flame-outline'],
-  ['Water', 'water-outline'],
-  ['First Aid', 'medkit-outline'],
-  ['Electronics', 'flashlight-outline'],
-  ['Navigation', 'navigate-outline'],
-  ['Backpack', 'bag-outline'],
-  ['Tools', 'hammer-outline']
+  ["Cooking", "restaurant-outline"],
+  ["Sleep", "bed-outline"],
+  ["Clothing", "shirt-outline"],
+  ["Shelter", "home-outline"],
+  ["Fire", "flame-outline"],
+  ["Water", "water-outline"],
+  ["First Aid", "medkit-outline"],
+  ["Electronics", "flashlight-outline"],
+  ["Navigation", "navigate-outline"],
+  ["Backpack", "bag-outline"],
+  ["Tools", "hammer-outline"],
 ];
 
 export async function migrateDb(db: SQLiteDatabase) {
+  // onInit runs for both fresh installs and existing databases. CREATE IF NOT EXISTS
+  // establishes the base schema; column checks below upgrade older installs in place.
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
@@ -112,42 +114,79 @@ export async function migrateDb(db: SQLiteDatabase) {
   `);
 
   // Additive migrations preserve existing gear and historical checklists.
-  const journalColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(journals)');
-  for (const column of ['pin_color', 'place_name']) {
-    if (!journalColumns.some(existing => existing.name === column)) {
-      await db.execAsync(`ALTER TABLE journals ADD COLUMN ${column} TEXT NOT NULL DEFAULT '';`);
+  const journalColumns = await db.getAllAsync<{ name: string }>(
+    "PRAGMA table_info(journals)",
+  );
+  for (const column of ["pin_color", "place_name"]) {
+    if (!journalColumns.some((existing) => existing.name === column)) {
+      await db.execAsync(
+        `ALTER TABLE journals ADD COLUMN ${column} TEXT NOT NULL DEFAULT '';`,
+      );
     }
   }
-  if (!journalColumns.some(column => column.name === 'pin_sticker')) {
-    await db.execAsync("ALTER TABLE journals ADD COLUMN pin_sticker TEXT NOT NULL DEFAULT '';");
+  if (!journalColumns.some((column) => column.name === "pin_sticker")) {
+    await db.execAsync(
+      "ALTER TABLE journals ADD COLUMN pin_sticker TEXT NOT NULL DEFAULT '';",
+    );
   }
-  const ownedColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(owned_items)');
-  if (!ownedColumns.some(column => column.name === 'parent_item_id')) {
-    await db.execAsync('ALTER TABLE owned_items ADD COLUMN parent_item_id TEXT REFERENCES owned_items(id) ON DELETE SET NULL;');
+  const ownedColumns = await db.getAllAsync<{ name: string }>(
+    "PRAGMA table_info(owned_items)",
+  );
+  if (!ownedColumns.some((column) => column.name === "parent_item_id")) {
+    await db.execAsync(
+      "ALTER TABLE owned_items ADD COLUMN parent_item_id TEXT REFERENCES owned_items(id) ON DELETE SET NULL;",
+    );
   }
-  const tripColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(trip_items)');
-  if (!tripColumns.some(column => column.name === 'parent_item_id')) {
-    await db.execAsync('ALTER TABLE trip_items ADD COLUMN parent_item_id TEXT;');
+  const tripColumns = await db.getAllAsync<{ name: string }>(
+    "PRAGMA table_info(trip_items)",
+  );
+  if (!tripColumns.some((column) => column.name === "parent_item_id")) {
+    await db.execAsync(
+      "ALTER TABLE trip_items ADD COLUMN parent_item_id TEXT;",
+    );
   }
-  await db.execAsync('CREATE INDEX IF NOT EXISTS owned_items_parent ON owned_items(parent_item_id);');
-  for (const table of ['owned_items', 'trip_items']) {
-    const columns = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`);
-    if (!columns.some(column => column.name === 'quantity')) {
-      await db.execAsync(`ALTER TABLE ${table} ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 9999 AND typeof(quantity) = 'integer');`);
+  await db.execAsync(
+    "CREATE INDEX IF NOT EXISTS owned_items_parent ON owned_items(parent_item_id);",
+  );
+  for (const table of ["owned_items", "trip_items"]) {
+    const columns = await db.getAllAsync<{ name: string }>(
+      `PRAGMA table_info(${table})`,
+    );
+    if (!columns.some((column) => column.name === "quantity")) {
+      await db.execAsync(
+        `ALTER TABLE ${table} ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 9999 AND typeof(quantity) = 'integer');`,
+      );
     }
-    if (!columns.some(column => column.name === 'fill_percent')) {
-      await db.execAsync(`ALTER TABLE ${table} ADD COLUMN fill_percent INTEGER CHECK (fill_percent IS NULL OR (fill_percent BETWEEN 0 AND 100 AND typeof(fill_percent) = 'integer'));`);
+    if (!columns.some((column) => column.name === "fill_percent")) {
+      await db.execAsync(
+        `ALTER TABLE ${table} ADD COLUMN fill_percent INTEGER CHECK (fill_percent IS NULL OR (fill_percent BETWEEN 0 AND 100 AND typeof(fill_percent) = 'integer'));`,
+      );
     }
   }
 
-  const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(trips)');
-  for (const [name, definition] of Object.entries({ scheduled_at: 'TEXT', ready_at: 'TEXT', latitude: 'REAL', longitude: 'REAL', pin_sticker: "TEXT NOT NULL DEFAULT ''", pin_color: "TEXT NOT NULL DEFAULT ''", place_name: "TEXT NOT NULL DEFAULT ''", updated_at: 'TEXT', legacy_journal_id: 'TEXT' })) {
-    if (!columns.some(column => column.name === name)) await db.execAsync(`ALTER TABLE trips ADD COLUMN ${name} ${definition};`);
+  const columns = await db.getAllAsync<{ name: string }>(
+    "PRAGMA table_info(trips)",
+  );
+  for (const [name, definition] of Object.entries({
+    scheduled_at: "TEXT",
+    ready_at: "TEXT",
+    latitude: "REAL",
+    longitude: "REAL",
+    pin_sticker: "TEXT NOT NULL DEFAULT ''",
+    pin_color: "TEXT NOT NULL DEFAULT ''",
+    place_name: "TEXT NOT NULL DEFAULT ''",
+    updated_at: "TEXT",
+    legacy_journal_id: "TEXT",
+  })) {
+    if (!columns.some((column) => column.name === name))
+      await db.execAsync(`ALTER TABLE trips ADD COLUMN ${name} ${definition};`);
   }
   await db.execAsync(`CREATE TABLE IF NOT EXISTS trip_posts (
     id TEXT PRIMARY KEY NOT NULL, trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
     image_uri TEXT, description TEXT NOT NULL, emoji TEXT NOT NULL, mood TEXT NOT NULL, created_at TEXT NOT NULL
   ); CREATE INDEX IF NOT EXISTS trip_posts_trip ON trip_posts(trip_id);`);
+  // The former standalone journals are now trips with posts and a map pin.
+  // mergeLegacyJournals consumes the old rows, making repeated startup safe.
   await db.withTransactionAsync(() => mergeLegacyJournals(db));
   await db.execAsync(`
     CREATE TABLE IF NOT EXISTS reminders (
@@ -161,11 +200,20 @@ export async function migrateDb(db: SQLiteDatabase) {
     );
   `);
 
-  const row = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM categories');
+  const row = await db.getFirstAsync<{ count: number }>(
+    "SELECT COUNT(*) AS count FROM categories",
+  );
+  // Seed suggestions only when the user has no categories of their own.
   if ((row?.count ?? 0) === 0) {
     const now = new Date().toISOString();
     for (const [name, icon] of defaults) {
-      await db.runAsync('INSERT INTO categories (id, name, icon, created_at) VALUES (?, ?, ?, ?)', makeId('cat'), name, icon, now);
+      await db.runAsync(
+        "INSERT INTO categories (id, name, icon, created_at) VALUES (?, ?, ?, ?)",
+        makeId("cat"),
+        name,
+        icon,
+        now,
+      );
     }
   }
 }

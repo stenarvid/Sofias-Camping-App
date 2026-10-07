@@ -1,0 +1,15 @@
+# Dependencies, generated files and local tooling
+node_modules/
+.expo/
+dist/
+web-build/
+android/
+ios/
+submission/
+.agents/
+.codex/
+.claude/
+.aws/
+package-lock.json
+expo-env.d.ts
+AGENTS.md

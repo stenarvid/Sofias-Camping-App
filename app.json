@@ -31,9 +31,7 @@
     },
     "android": {
       "edgeToEdgeEnabled": true,
-      "permissions": [
-        "android.permission.SCHEDULE_EXACT_ALARM"
-      ]
+      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"]
     },
     "web": {
       "bundler": "metro"

@@ -1,7 +1,11 @@
-import type { Palette } from './theme';
-import { pinStickers, pinColors } from './pinStickers';
+import type { Palette } from "./theme";
+import { pinStickers, pinColors } from "./pinStickers";
 
-export const makeJournalMapHtml = (colors: Palette) => `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+// Leaflet runs inside a WebView. It sends only place/open events to native;
+// JournalMap sends palette, saved pins and the current draft back through syncMap.
+export const makeJournalMapHtml = (
+  colors: Palette,
+) => `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>:root{--map-bg:${colors.bg};--pin:${colors.primary};--draft:${colors.warning}}html,body,#map{height:100%;margin:0;background:var(--map-bg)} .pin{width:25px;height:25px;background:var(--pin);border:3px solid white;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 2px 6px #0004}.pin.focused{box-shadow:0 0 0 4px white,0 0 0 8px var(--pin),0 3px 10px #0005}.draft{background:var(--draft)}.leaflet-control-attribution{font-size:10px}</style>
 </head><body><div id="map"></div>
@@ -15,8 +19,9 @@ export const makeJournalMapHtml = (colors: Palette) => `<!DOCTYPE html><html><he
   tiles.on('tileerror',function(){send({type:'tiles-error'});});
   tiles.on('tileload',function(){send({type:'tiles-ok'});});
   var saved=L.layerGroup().addTo(map),savedMarkers=Object.create(null),draft=null,initial=true,focused=null;
-  var stickers=${JSON.stringify(pinStickers.map(sticker => sticker.value))};
-  var pinColors=${JSON.stringify(pinColors.map(color => color.value))};
+  var stickers=${JSON.stringify(pinStickers.map((sticker) => sticker.value))};
+  var pinColors=${JSON.stringify(pinColors.map((color) => color.value))};
+  // Whitelist icon values before putting them in generated HTML or CSS.
   function icon(isDraft,sticker,color,isFocused){
     var safe=stickers.indexOf(sticker)>=0?sticker:'';
     var background=pinColors.indexOf(color)>=0 && color?color:'var(--pin)';
@@ -42,6 +47,7 @@ export const makeJournalMapHtml = (colors: Palette) => `<!DOCTYPE html><html><he
       document.documentElement.style.setProperty('--pin',data.palette.primary);
       document.documentElement.style.setProperty('--draft',data.palette.warning);
     }
+    // Center on a saved trip only once; later updates must preserve the user's zoom.
     if(initial){if(data.journals.length){map.setView([data.journals[0].latitude,data.journals[0].longitude],11);}initial=false;}
     saved.clearLayers();savedMarkers=Object.create(null);
     data.journals.forEach(function(journal){

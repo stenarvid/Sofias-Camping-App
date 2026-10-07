@@ -53,7 +53,7 @@ export type Trip = {
   kit_name: string | null;
   start_date: string;
   end_date: string | null;
-  status: 'active' | 'completed';
+  status: "active" | "completed";
   journal_text: string | null;
   rating: number | null;
   created_at: string;
@@ -61,6 +61,8 @@ export type Trip = {
   total_count?: number;
 };
 
+// Trip items snapshot names, quantities and fill targets when a kit is selected.
+// Inventory edits must not rewrite what was packed on an earlier trip.
 export type TripItem = {
   id: string;
   quantity: number;
@@ -83,6 +85,8 @@ export type TripPhoto = {
   uri: string;
 };
 
+// Map/list projection of a trip. `title` is the map's name for the trip's `name`;
+// this compatibility shape does not represent a second, separate adventure.
 export type Journal = {
   start_date?: string;
   scheduled_at?: string | null;
