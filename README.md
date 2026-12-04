@@ -116,34 +116,3 @@ For the project flow and explanations of the harder code, see [docs/KODFLODE.md]
 Verification included TypeScript checking, automated SQLite/screen/API tests and Android bundle compilation. Earlier map interactions were checked in an Android emulator; the final feature set still needs the student's own manual rehearsal. Generated code and tests must be reviewed rather than assumed correct.
 
 Issues addressed included unsaved notes disappearing after photo updates, rapid checkbox writes, theme changes resetting the map and preserving historical data during the merge. In the presentation, explain what you personally verified, what was difficult, what you would simplify and what you learned. The student must understand and be able to explain the submitted code; this document does not claim a personal review or presentation has already happened.
-
-## Requirements checklist
-
-### G
-
-- [x] React Native, Expo and TypeScript, with at least four RN components and four Expo SDK modules.
-- [x] Component/module uses and fulfilled requirements documented in README.
-- [x] Expo Router navigation with parameterized screens.
-- [x] Incremental Git history and a configured GitHub repository.
-- [ ] Confirm public repository access and push the final submission commit.
-- [x] README title, audience, description and clone-to-Expo-Go instructions.
-- [ ] Upload the ZIP to the learning platform before **October 7, 2026 at 20:00**.
-- [ ] Complete the oral presentation on **October 7, 2026**.
-
-### VG
-
-- [ ] All G requirements complete (submission and presentation remain student actions).
-- [x] External module from React Native Directory: react-native-webview.
-- [x] JSON Web API: Open-Meteo current weather at the pin.
-- [x] AI tools, uses and verification documented above.
-- [ ] Discuss AI use and personal reflection in the presentation.
-
-## Create the submission ZIP
-
-From Windows PowerShell:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-submission.ps1
-```
-
-The script creates a timestamped archive in `submission/`, includes `.git` history/config, excludes `node_modules`, local Expo caches and agent-local folders, and verifies required entries. Commit final changes before packaging; regenerate the ZIP after any edits. Check the repository while signed out, rehearse the app and upload the ZIP through the learning platform. Preparing the package does not submit the assignment.
